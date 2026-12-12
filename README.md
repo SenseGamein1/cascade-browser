@@ -6,8 +6,8 @@
 
 ### *A lightweight, Apple-inspired browser built for total control over every download.*
 
-[![Latest Release](https://img.shields.io/github/v/release/SenseGamein1/cascade-browser?style=for-the-badge&color=0ea5e9&label=Latest%20Release)](https://github.com/SenseGamein1/cascade-browser/releases/latest)
-[![Total Downloads](https://img.shields.io/github/downloads/SenseGamein1/cascade-browser/total?style=for-the-badge&color=10b981&label=Downloads)](https://github.com/SenseGamein1/cascade-browser/releases)
+[![Latest Release](https://img.shields.io/github/v/release/SenseGamein1/cascade-browser?style=for-the-badge&color=0ea5e9&label=Latest%20Release&cacheSeconds=300)](https://github.com/SenseGamein1/cascade-browser/releases/latest)
+[![Total Downloads](https://img.shields.io/github/downloads/SenseGamein1/cascade-browser/total?style=for-the-badge&color=10b981&label=Downloads&cacheSeconds=300)](https://github.com/SenseGamein1/cascade-browser/releases)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20macOS%20%7C%20Linux-8b5cf6?style=for-the-badge)](https://github.com/SenseGamein1/cascade-browser/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
 [![CI Status](https://img.shields.io/github/actions/workflow/status/SenseGamein1/cascade-browser/ci.yml?style=for-the-badge&label=Build)](https://github.com/SenseGamein1/cascade-browser/actions/workflows/ci.yml)
