@@ -1,0 +1,116 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { INTERNAL_URLS, isInternalUrl } from '../../shared/format'
+import type { BrowserSnapshot, DownloadEngineSnapshot } from '../../shared/types'
+import { DownloadsStudio } from './components/DownloadsStudio'
+import { MiniHudDrawer } from './components/MiniHudDrawer'
+import { NewTabPage } from './components/NewTabPage'
+import { SettingsView } from './components/SettingsView'
+import { TopBar } from './components/TopBar'
+
+export const App: React.FC = () => {
+  const [browser, setBrowser] = useState<BrowserSnapshot | null>(null)
+  const [downloads, setDownloads] = useState<DownloadEngineSnapshot | null>(null)
+  const [miniHudOpen, setMiniHudOpen] = useState(false)
+  const [focusOmniboxTick, setFocusOmniboxTick] = useState(0)
+  const topBarRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    let mounted = true
+    void window.cascade.getBrowserSnapshot().then((snap) => {
+      if (mounted) setBrowser(snap)
+    })
+    void window.cascade.getDownloadSnapshot().then((snap) => {
+      if (mounted) setDownloads(snap)
+    })
+
+    const unsubBrowser = window.cascade.onBrowserStateChanged((snap) => {
+      setBrowser(snap)
+    })
+    const unsubDownloads = window.cascade.onDownloadSnapshotUpdated((snap) => {
+      setDownloads(snap)
+    })
+    const unsubShortcut = window.cascade.onShortcutTriggered((action) => {
+      if (action === 'focus-omnibox') {
+        setFocusOmniboxTick((n) => n + 1)
+      }
+    })
+
+    return () => {
+      mounted = false
+      unsubBrowser()
+      unsubDownloads()
+      unsubShortcut()
+    }
+  }, [])
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    if (!browser) return
+    document.documentElement.classList.toggle('dark', browser.resolvedDark)
+  }, [browser?.resolvedDark])
+
+  // Sync WebContentsView bounds with TopBar height and Mini-HUD drawer width
+  useEffect(() => {
+    const syncBounds = (): void => {
+      const top = topBarRef.current ? Math.ceil(topBarRef.current.getBoundingClientRect().height) : 88
+      const activeTab = browser?.tabs.find((t) => t.id === browser.activeTabId)
+      const hideWebView = activeTab ? isInternalUrl(activeTab.url) : true
+      void window.cascade.setOverlayInset({
+        top,
+        right: miniHudOpen ? 390 : 0,
+        hideWebView
+      })
+    }
+
+    syncBounds()
+    const observer = new ResizeObserver(syncBounds)
+    if (topBarRef.current) observer.observe(topBarRef.current)
+    return () => observer.disconnect()
+  }, [miniHudOpen, browser?.activeTabId, browser?.tabs, browser?.settings.showBookmarksBar])
+
+  if (!browser || !downloads) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center cascade-ambient-bg text-xs text-slate-500 dark:text-slate-400">
+        Launching Cascade...
+      </div>
+    )
+  }
+
+  const activeTab = browser.tabs.find((t) => t.id === browser.activeTabId)
+  const activeUrl = activeTab?.url ?? INTERNAL_URLS.NEWTAB
+  const internal = isInternalUrl(activeUrl)
+
+  return (
+    <div className="h-screen w-screen flex flex-col overflow-hidden bg-transparent">
+      <div ref={topBarRef} className="shrink-0">
+        <TopBar
+          browser={browser}
+          downloads={downloads}
+          miniHudOpen={miniHudOpen}
+          onToggleMiniHud={() => setMiniHudOpen((v) => !v)}
+          focusOmniboxTick={focusOmniboxTick}
+        />
+      </div>
+
+      <div className="flex-1 min-h-0 flex relative">
+        <main className="flex-1 min-w-0 h-full relative">
+          {internal ? (
+            activeUrl === INTERNAL_URLS.DOWNLOADS ? (
+              <DownloadsStudio snapshot={downloads} />
+            ) : activeUrl === INTERNAL_URLS.SETTINGS ? (
+              <SettingsView settings={browser.settings} />
+            ) : (
+              <NewTabPage browser={browser} downloads={downloads} />
+            )
+          ) : (
+            <div className="h-full w-full pointer-events-none" />
+          )}
+        </main>
+
+        {miniHudOpen && (
+          <MiniHudDrawer snapshot={downloads} onClose={() => setMiniHudOpen(false)} />
+        )}
+      </div>
+    </div>
+  )
+}

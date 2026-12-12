@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-canvas: #f3f6fb;
+    --glass-surface: rgba(255, 255, 255, 0.72);
+    --glass-elevated: rgba(255, 255, 255, 0.86);
+    --glass-border: rgba(15, 23, 42, 0.08);
+    --text-primary: #0f172a;
+    --text-secondary: #475569;
+  }
+
+  .dark {
+    --bg-canvas: #090d16;
+    --glass-surface: rgba(17, 24, 39, 0.72);
+    --glass-elevated: rgba(23, 31, 48, 0.88);
+    --glass-border: rgba(255, 255, 255, 0.1);
+    --text-primary: #f8fafc;
+    --text-secondary: #94a3b8;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', system-ui,
+      sans-serif;
+  }
+}
+
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+.cascade-ambient-bg {
+  background-image:
+    radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.15), transparent 38%),
+    radial-gradient(circle at 85% 18%, rgba(139, 92, 246, 0.13), transparent 40%),
+    radial-gradient(circle at 75% 85%, rgba(251, 113, 133, 0.09), transparent 42%),
+    radial-gradient(circle at 20% 80%, rgba(16, 185, 129, 0.08), transparent 40%);
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .glass-panel {
+  background: rgba(17, 24, 39, 0.74);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.glass-elevated {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.dark .glass-elevated {
+  background: rgba(23, 31, 48, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Crisp subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.55);
+}
