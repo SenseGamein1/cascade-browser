@@ -2,20 +2,36 @@ import React, { useEffect, useRef, useState } from 'react'
 import { INTERNAL_URLS, isInternalUrl } from '../../shared/format'
 import type { BrowserSnapshot, DownloadEngineSnapshot } from '../../shared/types'
 import { DownloadsStudio } from './components/DownloadsStudio'
+import { DownloadStartedPopup } from './components/DownloadStartedPopup'
 import { MiniHudDrawer } from './components/MiniHudDrawer'
 import { NewTabPage } from './components/NewTabPage'
 import { SettingsView } from './components/SettingsView'
 import { TopBar } from './components/TopBar'
 
 export const App: React.FC = () => {
+  const isPopupMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('mode') === 'popup'
+
+  if (isPopupMode) {
+    return <DownloadStartedPopup />
+  }
+
+  return <BrowserShell />
+}
+
+const BrowserShell: React.FC = () => {
   const [browser, setBrowser] = useState<BrowserSnapshot | null>(null)
   const [downloads, setDownloads] = useState<DownloadEngineSnapshot | null>(null)
   const [miniHudOpen, setMiniHudOpen] = useState(false)
   const [focusOmniboxTick, setFocusOmniboxTick] = useState(0)
+  const [downloadPulse, setDownloadPulse] = useState(false)
   const topBarRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     let mounted = true
+    let pulseTimer: ReturnType<typeof setTimeout> | null = null
+
     void window.cascade.getBrowserSnapshot().then((snap) => {
       if (mounted) setBrowser(snap)
     })
@@ -29,6 +45,11 @@ export const App: React.FC = () => {
     const unsubDownloads = window.cascade.onDownloadSnapshotUpdated((snap) => {
       setDownloads(snap)
     })
+    const unsubStarted = window.cascade.onDownloadStarted(() => {
+      setDownloadPulse(true)
+      if (pulseTimer) clearTimeout(pulseTimer)
+      pulseTimer = setTimeout(() => setDownloadPulse(false), 1800)
+    })
     const unsubShortcut = window.cascade.onShortcutTriggered((action) => {
       if (action === 'focus-omnibox') {
         setFocusOmniboxTick((n) => n + 1)
@@ -37,8 +58,10 @@ export const App: React.FC = () => {
 
     return () => {
       mounted = false
+      if (pulseTimer) clearTimeout(pulseTimer)
       unsubBrowser()
       unsubDownloads()
+      unsubStarted()
       unsubShortcut()
     }
   }, [])
@@ -66,7 +89,13 @@ export const App: React.FC = () => {
     const observer = new ResizeObserver(syncBounds)
     if (topBarRef.current) observer.observe(topBarRef.current)
     return () => observer.disconnect()
-  }, [miniHudOpen, browser?.activeTabId, browser?.tabs, browser?.settings.showBookmarksBar])
+  }, [
+    miniHudOpen,
+    browser?.activeTabId,
+    browser?.tabs,
+    browser?.settings.showBookmarksBar,
+    browser?.settings.uiDensity
+  ])
 
   if (!browser || !downloads) {
     return (
@@ -89,6 +118,7 @@ export const App: React.FC = () => {
           miniHudOpen={miniHudOpen}
           onToggleMiniHud={() => setMiniHudOpen((v) => !v)}
           focusOmniboxTick={focusOmniboxTick}
+          downloadPulse={downloadPulse}
         />
       </div>
 
@@ -98,7 +128,7 @@ export const App: React.FC = () => {
             activeUrl === INTERNAL_URLS.DOWNLOADS ? (
               <DownloadsStudio snapshot={downloads} />
             ) : activeUrl === INTERNAL_URLS.SETTINGS ? (
-              <SettingsView settings={browser.settings} />
+              <SettingsView browser={browser} />
             ) : (
               <NewTabPage browser={browser} downloads={downloads} />
             )

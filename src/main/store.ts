@@ -8,19 +8,60 @@ export interface PersistedState {
   settings: BrowserSettings
   bookmarks: BookmarkItem[]
   downloads: DownloadItemRecord[]
+  lastSessionTabs?: string[]
 }
 
 export function createDefaultSettings(defaultDownloadsDir: string): BrowserSettings {
   return {
+    // General & Startup
+    searchEngine: 'google',
+    customSearchUrl: 'https://www.google.com/search?q=%s',
+    startupBehavior: 'newtab',
+    homepageUrl: 'https://www.google.com',
+    spellcheckEnabled: true,
+
+    // Appearance & Toolbar
     theme: 'system',
-    searchEngine: 'duckduckgo',
-    adBlockEnabled: true,
+    accentTheme: 'sapphire',
+    uiDensity: 'comfortable',
     showBookmarksBar: true,
+    showHomeButton: true,
+    showSleepTabsButton: true,
+    showBlockedBadge: true,
+
+    // Privacy & Shield
+    adBlockEnabled: true,
+    sendDntHeader: true,
+    httpsOnlyMode: false,
+    blockThirdPartyCookies: false,
+    userAgentMode: 'default',
+    customUserAgent: '',
+
+    // Performance & Memory
     tabSuspendMinutes: 10,
+    hardwareAcceleration: true,
+    preallocateSegments: true,
+
+    // Downloads & Notifications
+    askSaveLocation: false,
+    duplicatePolicy: 'rename',
+    showDownloadStartedPopup: true,
+    downloadPopupDurationSec: 6,
+    autoOpenDownloadsTab: false,
+    notifyOnComplete: true,
+
+    // Speed, Engine & Network
     globalSpeedLimitBps: null,
+    defaultFileSpeedLimitBps: null,
     maxConcurrentDownloads: 3,
     defaultSegments: 4,
+    autoRetryCount: 2,
+    autoRetryDelaySec: 5,
+    requestTimeoutSec: 30,
+    autoVerifyChecksum: false,
     defaultPostAction: 'notify',
+    proxyMode: 'system',
+    proxyServer: '',
     folderRules: {
       enabled: true,
       baseDir: path.join(defaultDownloadsDir, 'Cascade'),
@@ -31,6 +72,7 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
 
 export class CascadeStore {
   private readonly filePath: string
+  private readonly defaultDownloadsDir: string
   private state: PersistedState
   private writeTimer: NodeJS.Timeout | null = null
   private writing = false
@@ -38,6 +80,7 @@ export class CascadeStore {
 
   constructor(userDataDir: string, defaultDownloadsDir: string) {
     this.filePath = path.join(userDataDir, 'cascade-state.json')
+    this.defaultDownloadsDir = defaultDownloadsDir
     this.state = this.loadSync(defaultDownloadsDir)
   }
 
@@ -89,7 +132,8 @@ export class CascadeStore {
       return {
         settings: mergedSettings,
         bookmarks,
-        downloads
+        downloads,
+        lastSessionTabs: Array.isArray(parsed.lastSessionTabs) ? parsed.lastSessionTabs : undefined
       }
     } catch {
       return {
@@ -134,6 +178,12 @@ export class CascadeStore {
     return this.state.settings
   }
 
+  resetSettings(): BrowserSettings {
+    this.state.settings = createDefaultSettings(this.defaultDownloadsDir)
+    this.scheduleSave()
+    return this.state.settings
+  }
+
   setBookmarks(bookmarks: BookmarkItem[]): void {
     this.state.bookmarks = bookmarks
     this.scheduleSave()
@@ -141,6 +191,11 @@ export class CascadeStore {
 
   setDownloads(downloads: DownloadItemRecord[]): void {
     this.state.downloads = downloads
+    this.scheduleSave()
+  }
+
+  setLastSessionTabs(urls: string[]): void {
+    this.state.lastSessionTabs = urls
     this.scheduleSave()
   }
 

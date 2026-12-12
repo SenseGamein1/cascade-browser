@@ -1,6 +1,6 @@
 {
   "name": "cascade-browser",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Cascade — A lightweight, Apple-inspired browser built for total control over every download.",
   "main": "out/main/index.js",
   "author": {

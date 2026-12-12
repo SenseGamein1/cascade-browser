@@ -13,12 +13,18 @@ describe('Cascade shared format & utilities', () => {
     expect(categorizeFile('banner.webp')).toBe('images')
   })
 
-  it('normalizes URLs and search queries cleanly', () => {
+  it('uses Google as default search engine and supports all search engines + custom template', () => {
     expect(normalizeUrlInput('cascade://downloads')).toBe('cascade://downloads')
     expect(normalizeUrlInput('github.com/SenseGamein1')).toBe('https://github.com/SenseGamein1')
     expect(normalizeUrlInput('localhost:3000')).toBe('http://localhost:3000')
+    expect(normalizeUrlInput('electron browser')).toBe(
+      'https://www.google.com/search?q=electron%20browser'
+    )
     expect(normalizeUrlInput('electron browser', 'duckduckgo')).toBe(
       'https://duckduckgo.com/?q=electron%20browser'
+    )
+    expect(normalizeUrlInput('electron browser', 'custom', 'https://kagi.com/search?q=%s')).toBe(
+      'https://kagi.com/search?q=electron%20browser'
     )
   })
 

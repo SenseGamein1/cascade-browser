@@ -5,7 +5,8 @@ import type {
   BrowserSnapshot,
   ChecksumResult,
   DownloadEngineSnapshot,
-  DownloadPriority
+  DownloadPriority,
+  DownloadStartedEvent
 } from './types'
 
 export const IPC_CHANNELS = {
@@ -25,19 +26,29 @@ export const IPC_CHANNELS = {
   BOOKMARK_TOGGLE: 'browser:bookmark-toggle',
   BOOKMARK_REMOVE: 'browser:bookmark-remove',
   SETTINGS_UPDATE: 'browser:settings-update',
+  SETTINGS_RESET: 'browser:settings-reset',
+  SETTINGS_EXPORT: 'browser:settings-export',
+  SETTINGS_IMPORT: 'browser:settings-import',
+  PRIVACY_CLEAR_DATA: 'browser:privacy-clear-data',
+  PRIVACY_RESET_BLOCKED: 'browser:privacy-reset-blocked',
   OVERLAY_INSET: 'browser:overlay-inset',
   OPEN_PATH_DIALOG: 'browser:open-path-dialog',
+  OPEN_FOLDER_PATH: 'browser:open-folder-path',
   SHORTCUT_TRIGGERED: 'browser:shortcut-triggered',
 
-  // Window controls
+  // Window & popup controls
   WINDOW_MINIMIZE: 'window:minimize',
   WINDOW_MAXIMIZE: 'window:maximize',
   WINDOW_CLOSE: 'window:close',
   WINDOW_IS_MAXIMIZED: 'window:is-maximized',
+  POPUP_DISMISS: 'popup:dismiss',
+  POPUP_HOVER: 'popup:hover',
+  POPUP_OPEN_STUDIO: 'popup:open-studio',
 
   // Download engine
   DOWNLOAD_GET_SNAPSHOT: 'download:get-snapshot',
   DOWNLOAD_SNAPSHOT_UPDATED: 'download:snapshot-updated',
+  DOWNLOAD_STARTED: 'download:started',
   DOWNLOAD_ADD: 'download:add',
   DOWNLOAD_PAUSE: 'download:pause',
   DOWNLOAD_RESUME: 'download:resume',
@@ -77,16 +88,26 @@ export interface CascadeApi {
   toggleBookmark: (item: Omit<BookmarkItem, 'id' | 'createdAt'>) => Promise<void>
   removeBookmark: (id: string) => Promise<void>
   updateSettings: (patch: Partial<BrowserSettings>) => Promise<BrowserSettings>
+  resetSettings: () => Promise<BrowserSettings>
+  exportSettings: () => Promise<string>
+  importSettings: (json: string) => Promise<BrowserSettings>
+  clearBrowsingData: (kind: 'cache' | 'cookies' | 'all') => Promise<void>
+  resetBlockedCount: () => Promise<void>
   setOverlayInset: (inset: { top?: number; right?: number; hideWebView?: boolean }) => Promise<void>
   chooseDirectory: (defaultPath?: string) => Promise<string | null>
+  openFolderPath: (folderPath: string) => Promise<void>
 
   minimizeWindow: () => Promise<void>
   maximizeWindow: () => Promise<boolean>
   closeWindow: () => Promise<void>
   isWindowMaximized: () => Promise<boolean>
+  dismissDownloadPopup: () => Promise<void>
+  setDownloadPopupHover: (hovering: boolean) => Promise<void>
+  openStudioFromPopup: () => Promise<void>
 
   getDownloadSnapshot: () => Promise<DownloadEngineSnapshot>
   onDownloadSnapshotUpdated: (cb: (snapshot: DownloadEngineSnapshot) => void) => () => void
+  onDownloadStarted: (cb: (event: DownloadStartedEvent) => void) => () => void
   addDownload: (options: AddDownloadOptions) => Promise<string>
   pauseDownload: (id: string) => Promise<void>
   resumeDownload: (id: string) => Promise<void>

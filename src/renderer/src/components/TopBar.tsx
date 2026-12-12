@@ -5,6 +5,7 @@ import {
   Bookmark,
   Download,
   Globe,
+  Home,
   Lock,
   Minus,
   Moon,
@@ -22,7 +23,7 @@ import {
   MoonStar
 } from 'lucide-react'
 import { formatSpeed, INTERNAL_URLS, isInternalUrl } from '../../../shared/format'
-import type { BrowserSnapshot, DownloadEngineSnapshot, TabInfo } from '../../../shared/types'
+import type { AccentTheme, BrowserSnapshot, DownloadEngineSnapshot, TabInfo } from '../../../shared/types'
 import { CascadeLogo } from './CascadeLogo'
 
 interface TopBarProps {
@@ -31,6 +32,15 @@ interface TopBarProps {
   miniHudOpen: boolean
   onToggleMiniHud: () => void
   focusOmniboxTick: number
+  downloadPulse: boolean
+}
+
+const ACCENT_PILL_GRADIENT: Record<AccentTheme, string> = {
+  sapphire: 'from-blue-600 to-cyan-500 shadow-sky-500/25',
+  violet: 'from-violet-600 to-indigo-500 shadow-violet-500/25',
+  emerald: 'from-emerald-600 to-teal-500 shadow-emerald-500/25',
+  amber: 'from-amber-500 to-orange-500 shadow-amber-500/25',
+  coral: 'from-rose-500 to-pink-500 shadow-rose-500/25'
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -38,13 +48,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   downloads,
   miniHudOpen,
   onToggleMiniHud,
-  focusOmniboxTick
+  focusOmniboxTick,
+  downloadPulse
 }) => {
   const activeTab: TabInfo | undefined = browser.tabs.find((t) => t.id === browser.activeTabId)
   const [omniboxValue, setOmniboxValue] = useState(activeTab?.url ?? INTERNAL_URLS.NEWTAB)
   const [isEditingUrl, setIsEditingUrl] = useState(false)
   const omniboxRef = useRef<HTMLInputElement | null>(null)
   const isMac = window.cascade.platform === 'darwin'
+  const isCompact = browser.settings.uiDensity === 'compact'
 
   useEffect(() => {
     if (!isEditingUrl && activeTab) {
@@ -85,11 +97,12 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const activeDownloads = downloads.activeCount
   const hasActive = activeDownloads > 0
+  const pillGradient = ACCENT_PILL_GRADIENT[browser.settings.accentTheme] ?? ACCENT_PILL_GRADIENT.sapphire
 
   return (
     <header className="glass-panel border-t-0 border-x-0 select-none z-20 relative">
       {/* Row 1: Tab Strip & Window Controls */}
-      <div className="app-drag flex items-center h-10 px-2.5 gap-1.5">
+      <div className={`app-drag flex items-center px-2.5 gap-1.5 ${isCompact ? 'h-8' : 'h-10'}`}>
         {isMac && <div className="w-16 shrink-0" />}
 
         <div className="app-no-drag flex items-center gap-1 flex-1 min-w-0 overflow-x-auto no-scrollbar pr-2">
@@ -101,7 +114,9 @@ export const TopBar: React.FC<TopBarProps> = ({
                 key={tab.id}
                 onClick={() => void window.cascade.activateTab(tab.id)}
                 title={tab.suspended ? `${tab.title} (Suspended to save RAM)` : tab.title}
-                className={`group flex items-center gap-2 h-7 pl-2.5 pr-1.5 rounded-xl text-xs cursor-pointer transition-all duration-200 max-w-[200px] min-w-[110px] shrink-0 ${
+                className={`group flex items-center gap-2 ${
+                  isCompact ? 'h-6' : 'h-7'
+                } pl-2.5 pr-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-150 max-w-[200px] min-w-[110px] shrink-0 ${
                   active
                     ? 'bg-white/90 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 shadow-sm ring-1 ring-slate-900/10 dark:ring-white/10'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
@@ -147,7 +162,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Plus className="w-4 h-4" />
           </button>
 
-          {browser.tabs.length > 1 && (
+          {browser.settings.showSleepTabsButton && browser.tabs.length > 1 && (
             <button
               onClick={() => void window.cascade.suspendInactiveTabs()}
               className="h-7 px-2 flex items-center gap-1 rounded-xl text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition shrink-0"
@@ -187,7 +202,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Row 2: Navigation, Omnibox, Controls & Cascade Download Pill */}
-      <div className="app-no-drag flex items-center gap-2 px-3 py-1.5">
+      <div className={`app-no-drag flex items-center gap-2 px-3 ${isCompact ? 'py-1' : 'py-1.5'}`}>
         <div className="flex items-center gap-0.5">
           <button
             disabled={!activeTab?.canGoBack}
@@ -220,11 +235,30 @@ export const TopBar: React.FC<TopBarProps> = ({
               <RotateCw className="w-4 h-4" />
             )}
           </button>
+          {browser.settings.showHomeButton && (
+            <button
+              onClick={() =>
+                activeTab &&
+                void window.cascade.navigateTab(
+                  activeTab.id,
+                  browser.settings.homepageUrl || INTERNAL_URLS.NEWTAB
+                )
+              }
+              className="p-1.5 rounded-xl hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition"
+              title="Home"
+            >
+              <Home className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Unified Omnibox */}
         <form onSubmit={handleNavigate} className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 h-8 px-3 rounded-2xl bg-slate-900/[0.05] dark:bg-white/[0.07] ring-1 ring-slate-900/[0.06] dark:ring-white/[0.08] focus-within:ring-2 focus-within:ring-sky-500/60 focus-within:bg-white dark:focus-within:bg-slate-900/90 transition-all">
+          <div
+            className={`flex items-center gap-2 ${
+              isCompact ? 'h-7' : 'h-8'
+            } px-3 rounded-2xl bg-slate-900/[0.05] dark:bg-white/[0.07] ring-1 ring-slate-900/[0.06] dark:ring-white/[0.08] focus-within:ring-2 focus-within:ring-sky-500/60 focus-within:bg-white dark:focus-within:bg-slate-900/90 transition-all`}
+          >
             {activeTab?.url.startsWith('https://') ? (
               <Lock className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
             ) : (
@@ -240,7 +274,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               }}
               onBlur={() => setIsEditingUrl(false)}
               onChange={(e) => setOmniboxValue(e.target.value)}
-              placeholder="Search or enter website / cascade://downloads"
+              placeholder={`Search with ${browser.settings.searchEngine} or enter website / cascade://downloads`}
               className="w-full bg-transparent text-[13px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none"
             />
             {activeTab && !isInternalUrl(activeTab.url) && (
@@ -292,9 +326,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             ) : (
               <ShieldOff className="w-3.5 h-3.5" />
             )}
-            {browser.settings.adBlockEnabled && browser.blockedCount > 0 && (
-              <span className="font-mono text-[11px]">{browser.blockedCount}</span>
-            )}
+            {browser.settings.adBlockEnabled &&
+              browser.settings.showBlockedBadge &&
+              browser.blockedCount > 0 && (
+                <span className="font-mono text-[11px]">{browser.blockedCount}</span>
+              )}
           </button>
 
           <button
@@ -334,15 +370,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={onToggleMiniHud}
             onDoubleClick={() => void window.cascade.createTab(INTERNAL_URLS.DOWNLOADS)}
             className={`relative h-8 px-3 rounded-2xl flex items-center gap-2 text-xs font-semibold transition-all duration-200 ${
-              miniHudOpen
-                ? 'bg-sky-500 text-white shadow-md shadow-sky-500/25'
-                : hasActive
-                  ? 'bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow-md shadow-sky-500/25'
-                  : 'bg-slate-900/[0.06] dark:bg-white/[0.09] hover:bg-slate-900/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
-            }`}
+              miniHudOpen || hasActive
+                ? `bg-gradient-to-r ${pillGradient} text-white shadow-md`
+                : 'bg-slate-900/[0.06] dark:bg-white/[0.09] hover:bg-slate-900/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
+            } ${downloadPulse ? 'ring-2 ring-cyan-300 scale-105' : ''}`}
             title="Toggle Downloads Mini-HUD (Ctrl/Cmd + J for full Studio)"
           >
-            <Download className={`w-3.5 h-3.5 ${hasActive ? 'animate-bounce' : ''}`} />
+            <Download className={`w-3.5 h-3.5 ${hasActive || downloadPulse ? 'animate-bounce' : ''}`} />
             {hasActive ? (
               <span className="font-mono text-[11px]">
                 {activeDownloads} · {formatSpeed(downloads.aggregateSpeedBps)}
@@ -351,7 +385,10 @@ export const TopBar: React.FC<TopBarProps> = ({
               <span>Downloads</span>
             )}
             {downloads.globalSpeedLimitBps && (
-              <span className="w-2 h-2 rounded-full bg-amber-300 ring-2 ring-white/40" title="Global speed cap active" />
+              <span
+                className="w-2 h-2 rounded-full bg-amber-300 ring-2 ring-white/40"
+                title="Global speed cap active"
+              />
             )}
           </button>
         </div>

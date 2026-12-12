@@ -20,6 +20,18 @@ export type FileCategory =
 
 export type PostAction = 'none' | 'notify' | 'open' | 'show_in_folder'
 
+export type DuplicatePolicy = 'rename' | 'overwrite'
+
+export type StartupBehavior = 'newtab' | 'restore' | 'downloads' | 'homepage'
+
+export type AccentTheme = 'sapphire' | 'violet' | 'emerald' | 'amber' | 'coral'
+
+export type UiDensity = 'comfortable' | 'compact'
+
+export type UserAgentMode = 'default' | 'chrome' | 'custom'
+
+export type ProxyMode = 'system' | 'direct' | 'custom'
+
 export interface SegmentState {
   index: number
   start: number
@@ -68,18 +80,58 @@ export interface FolderRules {
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
-export type SearchEngine = 'duckduckgo' | 'google' | 'bing' | 'brave'
+export type SearchEngine = 'google' | 'duckduckgo' | 'brave' | 'bing' | 'startpage' | 'ecosia' | 'custom'
 
 export interface BrowserSettings {
-  theme: ThemeMode
+  // General & Startup
   searchEngine: SearchEngine
-  adBlockEnabled: boolean
+  customSearchUrl: string
+  startupBehavior: StartupBehavior
+  homepageUrl: string
+  spellcheckEnabled: boolean
+
+  // Appearance & Toolbar
+  theme: ThemeMode
+  accentTheme: AccentTheme
+  uiDensity: UiDensity
   showBookmarksBar: boolean
+  showHomeButton: boolean
+  showSleepTabsButton: boolean
+  showBlockedBadge: boolean
+
+  // Privacy & Shield
+  adBlockEnabled: boolean
+  sendDntHeader: boolean
+  httpsOnlyMode: boolean
+  blockThirdPartyCookies: boolean
+  userAgentMode: UserAgentMode
+  customUserAgent: string
+
+  // Performance & Memory
   tabSuspendMinutes: number
+  hardwareAcceleration: boolean
+  preallocateSegments: boolean
+
+  // Downloads & Notifications
+  askSaveLocation: boolean
+  duplicatePolicy: DuplicatePolicy
+  showDownloadStartedPopup: boolean
+  downloadPopupDurationSec: number
+  autoOpenDownloadsTab: boolean
+  notifyOnComplete: boolean
+
+  // Speed, Engine & Network
   globalSpeedLimitBps: number | null
+  defaultFileSpeedLimitBps: number | null
   maxConcurrentDownloads: number
   defaultSegments: number
+  autoRetryCount: number
+  autoRetryDelaySec: number
+  requestTimeoutSec: number
+  autoVerifyChecksum: boolean
   defaultPostAction: PostAction
+  proxyMode: ProxyMode
+  proxyServer: string
   folderRules: FolderRules
 }
 
@@ -113,10 +165,16 @@ export interface DownloadEngineSnapshot {
   completedCount: number
 }
 
+export interface DownloadStartedEvent {
+  item: DownloadItemRecord
+  timestamp: number
+}
+
 export interface AddDownloadOptions {
   url: string
   filename?: string
   saveDir?: string
+  exactSavePath?: string
   priority?: DownloadPriority
   speedLimitBps?: number | null
   segments?: number
@@ -142,4 +200,10 @@ export interface BrowserSnapshot {
   blockedCount: number
   settings: BrowserSettings
   resolvedDark: boolean
+  versions: {
+    app: string
+    electron: string
+    chrome: string
+    node: string
+  }
 }

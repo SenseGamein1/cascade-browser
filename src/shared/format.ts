@@ -43,7 +43,11 @@ export function formatCountdown(targetMs: number, nowMs: number = Date.now()): s
   return formatEta(diffSec)
 }
 
-export function normalizeUrlInput(raw: string, searchEngine: SearchEngine = 'duckduckgo'): string {
+export function normalizeUrlInput(
+  raw: string,
+  searchEngine: SearchEngine = 'google',
+  customSearchUrl = 'https://www.google.com/search?q=%s'
+): string {
   const trimmed = raw.trim()
   if (!trimmed) return INTERNAL_URLS.NEWTAB
   if (trimmed.startsWith('cascade://')) return trimmed
@@ -55,15 +59,25 @@ export function normalizeUrlInput(raw: string, searchEngine: SearchEngine = 'duc
 
   const encoded = encodeURIComponent(trimmed)
   switch (searchEngine) {
-    case 'google':
-      return `https://www.google.com/search?q=${encoded}`
+    case 'duckduckgo':
+      return `https://duckduckgo.com/?q=${encoded}`
     case 'bing':
       return `https://www.bing.com/search?q=${encoded}`
     case 'brave':
       return `https://search.brave.com/search?q=${encoded}`
-    case 'duckduckgo':
+    case 'startpage':
+      return `https://www.startpage.com/sp/search?query=${encoded}`
+    case 'ecosia':
+      return `https://www.ecosia.org/search?q=${encoded}`
+    case 'custom': {
+      const template = customSearchUrl.trim() || 'https://www.google.com/search?q=%s'
+      return template.includes('%s')
+        ? template.replace(/%s/g, encoded)
+        : `${template}${encoded}`
+    }
+    case 'google':
     default:
-      return `https://duckduckgo.com/?q=${encoded}`
+      return `https://www.google.com/search?q=${encoded}`
   }
 }
 
@@ -79,7 +93,6 @@ export function getDomainLabel(url: string): string {
 }
 
 const EXTENSION_MAP: Record<string, FileCategory> = {
-  // Videos
   mp4: 'videos',
   mkv: 'videos',
   webm: 'videos',
@@ -87,7 +100,6 @@ const EXTENSION_MAP: Record<string, FileCategory> = {
   avi: 'videos',
   m4v: 'videos',
   flv: 'videos',
-  // Audio
   mp3: 'audio',
   flac: 'audio',
   wav: 'audio',
@@ -95,7 +107,6 @@ const EXTENSION_MAP: Record<string, FileCategory> = {
   ogg: 'audio',
   m4a: 'audio',
   opus: 'audio',
-  // Images
   png: 'images',
   jpg: 'images',
   jpeg: 'images',
@@ -104,7 +115,6 @@ const EXTENSION_MAP: Record<string, FileCategory> = {
   svg: 'images',
   avif: 'images',
   ico: 'images',
-  // Documents
   pdf: 'documents',
   doc: 'documents',
   docx: 'documents',
@@ -117,7 +127,6 @@ const EXTENSION_MAP: Record<string, FileCategory> = {
   csv: 'documents',
   json: 'documents',
   epub: 'documents',
-  // Archives
   zip: 'archives',
   rar: 'archives',
   '7z': 'archives',
@@ -126,7 +135,6 @@ const EXTENSION_MAP: Record<string, FileCategory> = {
   bz2: 'archives',
   xz: 'archives',
   tgz: 'archives',
-  // Installers
   exe: 'installers',
   msi: 'installers',
   dmg: 'installers',

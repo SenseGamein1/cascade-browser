@@ -46,6 +46,7 @@ interface ProbeInfo {
 
 export interface DownloadEngineHooks {
   onSnapshot: (snapshot: DownloadEngineSnapshot) => void
+  onStarted?: (item: DownloadItemRecord) => void
   onOpenFile?: (filePath: string) => Promise<boolean>
   onShowInFolder?: (filePath: string) => void
   onNotify?: (title: string, body: string) => void
@@ -56,6 +57,8 @@ export class DownloadEngine {
   private readonly hooks: DownloadEngineHooks
   private items: DownloadItemRecord[]
   private readonly activeTasks = new Map<string, ActiveTask>()
+  private readonly retryCounts = new Map<string, number>()
+  private readonly retryTimers = new Map<string, NodeJS.Timeout>()
   private readonly globalBucket: TokenBucket
   private speedHistory: number[] = Array(60).fill(0)
   private tickTimer: NodeJS.Timeout | null = null
@@ -82,6 +85,10 @@ export class DownloadEngine {
   dispose(): void {
     if (this.tickTimer) clearInterval(this.tickTimer)
     if (this.schedulerTimer) clearInterval(this.schedulerTimer)
+    for (const timer of this.retryTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.retryTimers.clear()
     for (const task of this.activeTasks.values()) {
       task.controller.abort()
       task.fileBucket.dispose()
@@ -190,20 +197,34 @@ export class DownloadEngine {
     const cleanName = this.sanitizeFilename(rawName)
     const category = categorizeFile(cleanName, options.mimeType)
 
-    const baseDir = options.saveDir
-      ? options.saveDir
-      : settings.folderRules.enabled
-        ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
-        : settings.folderRules.baseDir
+    let savePath: string
+    if (options.exactSavePath) {
+      savePath = options.exactSavePath
+      await fsp.mkdir(path.dirname(savePath), { recursive: true })
+    } else {
+      const baseDir = options.saveDir
+        ? options.saveDir
+        : settings.folderRules.enabled
+          ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
+          : settings.folderRules.baseDir
 
-    await fsp.mkdir(baseDir, { recursive: true })
-    const savePath = await this.resolveUniquePath(baseDir, cleanName)
+      await fsp.mkdir(baseDir, { recursive: true })
+      savePath =
+        settings.duplicatePolicy === 'overwrite'
+          ? path.join(baseDir, cleanName)
+          : await this.resolveUniquePath(baseDir, cleanName)
+    }
+
     const finalName = path.basename(savePath)
     const tempPath = `${savePath}.cascade.part`
 
     const id = crypto.randomUUID()
     const now = Date.now()
     const isScheduled = Boolean(options.scheduledAt && options.scheduledAt > now)
+    const speedLimitBps =
+      options.speedLimitBps !== undefined
+        ? options.speedLimitBps
+        : settings.defaultFileSpeedLimitBps
 
     const record: DownloadItemRecord = {
       id,
@@ -220,7 +241,7 @@ export class DownloadEngine {
       etaSeconds: null,
       status: isScheduled ? 'scheduled' : 'queued',
       priority: options.priority || 'normal',
-      speedLimitBps: options.speedLimitBps ?? null,
+      speedLimitBps,
       segmentsRequested: options.segments ?? settings.defaultSegments,
       segmentsActual: 1,
       segments: [],
@@ -235,6 +256,7 @@ export class DownloadEngine {
 
     this.items.unshift(record)
     this.emitSnapshot()
+    this.hooks.onStarted?.({ ...record, segments: [] })
     this.processQueue({ cookieHeader: options.cookieHeader, userAgent: options.userAgent })
     return id
   }
@@ -242,15 +264,24 @@ export class DownloadEngine {
   /**
    * Fallback wrapper when Electron encounters blob:/data: URLs that cannot be fetched by Node http/https.
    */
-  async attachElectronFallback(item: Electron.DownloadItem): Promise<string> {
+  async attachElectronFallback(item: Electron.DownloadItem, exactSavePath?: string): Promise<string> {
     const settings = this.store.getSettings()
     const cleanName = this.sanitizeFilename(item.getFilename() || 'download')
     const category = categorizeFile(cleanName, item.getMimeType())
-    const baseDir = settings.folderRules.enabled
-      ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
-      : settings.folderRules.baseDir
-    await fsp.mkdir(baseDir, { recursive: true })
-    const savePath = await this.resolveUniquePath(baseDir, cleanName)
+    let savePath: string
+    if (exactSavePath) {
+      savePath = exactSavePath
+      await fsp.mkdir(path.dirname(savePath), { recursive: true })
+    } else {
+      const baseDir = settings.folderRules.enabled
+        ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
+        : settings.folderRules.baseDir
+      await fsp.mkdir(baseDir, { recursive: true })
+      savePath =
+        settings.duplicatePolicy === 'overwrite'
+          ? path.join(baseDir, cleanName)
+          : await this.resolveUniquePath(baseDir, cleanName)
+    }
     item.setSavePath(savePath)
 
     const id = crypto.randomUUID()
@@ -293,6 +324,7 @@ export class DownloadEngine {
     this.activeTasks.set(id, task)
     this.items.unshift(record)
     this.emitSnapshot()
+    this.hooks.onStarted?.({ ...record, segments: [] })
 
     let prevBytes = 0
     item.on('updated', (_ev, state) => {
@@ -322,7 +354,7 @@ export class DownloadEngine {
         record.status = 'completed'
         record.downloadedBytes = record.totalBytes || item.getReceivedBytes()
         record.completedAt = Date.now()
-        void this.runPostAction(record)
+        void this.onDownloadCompleted(record)
       } else if (state === 'cancelled') {
         record.status = 'cancelled'
       } else {
@@ -362,6 +394,7 @@ export class DownloadEngine {
   }
 
   pause(id: string): void {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     const task = this.activeTasks.get(id)
@@ -385,6 +418,7 @@ export class DownloadEngine {
   }
 
   resume(id: string): void {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     if (item.engineMode === 'electron') {
@@ -406,6 +440,7 @@ export class DownloadEngine {
   }
 
   async cancel(id: string): Promise<void> {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     const task = this.activeTasks.get(id)
@@ -430,6 +465,7 @@ export class DownloadEngine {
   }
 
   retry(id: string): void {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     item.errorMessage = undefined
@@ -439,6 +475,7 @@ export class DownloadEngine {
   }
 
   async restart(id: string): Promise<void> {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     const task = this.activeTasks.get(id)
@@ -458,11 +495,13 @@ export class DownloadEngine {
     item.checksumMd5 = undefined
     item.errorMessage = undefined
     item.status = 'queued'
+    this.retryCounts.delete(id)
     this.emitSnapshot()
     this.processQueue()
   }
 
   async remove(id: string): Promise<void> {
+    this.clearPendingRetry(id)
     const item = this.items.find((d) => d.id === id)
     if (!item) return
     const task = this.activeTasks.get(id)
@@ -489,6 +528,7 @@ export class DownloadEngine {
 
   pauseAll(): void {
     for (const item of this.items) {
+      this.clearPendingRetry(item.id)
       if (item.status === 'downloading' || item.status === 'queued') {
         const task = this.activeTasks.get(item.id)
         if (task) {
@@ -581,12 +621,21 @@ export class DownloadEngine {
     }
   }
 
+  private clearPendingRetry(id: string): void {
+    const timer = this.retryTimers.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      this.retryTimers.delete(id)
+    }
+  }
+
   private async startCustomDownload(
     item: DownloadItemRecord,
     requestHints?: { cookieHeader?: string; userAgent?: string }
   ): Promise<void> {
     if (this.activeTasks.has(item.id)) return
 
+    const settings = this.store.getSettings()
     const controller = new AbortController()
     const task: ActiveTask = {
       controller,
@@ -613,11 +662,14 @@ export class DownloadEngine {
       if (probe.totalBytes > 0) item.totalBytes = probe.totalBytes
       item.supportsRange = probe.supportsRange
 
-      // Update filename from Content-Disposition if this is a brand-new download with generic name
       if (!isResuming && probe.suggestedFilename && item.downloadedBytes === 0) {
         const sanitized = this.sanitizeFilename(probe.suggestedFilename)
         if (sanitized && sanitized !== item.filename) {
-          const newSavePath = await this.resolveUniquePath(path.dirname(item.savePath), sanitized)
+          const dir = path.dirname(item.savePath)
+          const newSavePath =
+            settings.duplicatePolicy === 'overwrite'
+              ? path.join(dir, sanitized)
+              : await this.resolveUniquePath(dir, sanitized)
           item.filename = path.basename(newSavePath)
           item.savePath = newSavePath
           item.tempPath = `${newSavePath}.cascade.part`
@@ -633,7 +685,7 @@ export class DownloadEngine {
       if (isResuming && item.segments.length > 1 && item.supportsRange) {
         await this.runSegmentedDownload(item, task, requestHints)
       } else if (!isResuming && canSegmented) {
-        item.segmentsActual = Math.min(8, Math.max(2, item.segmentsRequested))
+        item.segmentsActual = Math.min(16, Math.max(2, item.segmentsRequested))
         item.segments = this.buildSegments(item.totalBytes, item.segmentsActual)
         await this.runSegmentedDownload(item, task, requestHints)
       } else {
@@ -642,7 +694,6 @@ export class DownloadEngine {
         await this.runSingleStreamDownload(item, task, isResuming, requestHints)
       }
 
-      // If not aborted, finalize atomic rename
       if (controller.signal.aborted) return
 
       await this.finalizeTempFile(item)
@@ -654,28 +705,71 @@ export class DownloadEngine {
         item.totalBytes = item.downloadedBytes
       }
 
+      this.retryCounts.delete(item.id)
       this.activeTasks.delete(item.id)
       task.fileBucket.dispose()
       this.emitSnapshot()
       this.processQueue()
-      void this.runPostAction(item)
+      void this.onDownloadCompleted(item)
     } catch (err) {
       this.activeTasks.delete(item.id)
       task.fileBucket.dispose()
 
       if (controller.signal.aborted) {
-        // Pause or cancel already updated status
         this.emitSnapshot()
         this.processQueue()
+        return
+      }
+
+      const message = err instanceof Error ? err.message : 'Download failed'
+      const attempts = this.retryCounts.get(item.id) ?? 0
+      if (attempts < settings.autoRetryCount) {
+        this.retryCounts.set(item.id, attempts + 1)
+        item.status = 'paused'
+        item.speedBps = 0
+        item.etaSeconds = null
+        item.errorMessage = `${message} (retrying ${attempts + 1}/${settings.autoRetryCount}...)`
+        this.emitSnapshot()
+
+        const delayMs = Math.max(1000, settings.autoRetryDelaySec * 1000)
+        const timer = setTimeout(() => {
+          this.retryTimers.delete(item.id)
+          if (item.status === 'paused') {
+            item.status = 'queued'
+            item.errorMessage = undefined
+            this.emitSnapshot()
+            this.processQueue(requestHints)
+          }
+        }, delayMs)
+        this.retryTimers.set(item.id, timer)
         return
       }
 
       item.status = 'error'
       item.speedBps = 0
       item.etaSeconds = null
-      item.errorMessage = err instanceof Error ? err.message : 'Download failed'
+      item.errorMessage = message
       this.emitSnapshot()
       this.processQueue()
+    }
+  }
+
+  private async onDownloadCompleted(item: DownloadItemRecord): Promise<void> {
+    const settings = this.store.getSettings()
+    if (settings.autoVerifyChecksum) {
+      try {
+        await this.computeChecksum(item.id)
+      } catch {
+        // Ignore checksum calculation failures on deleted/moved files
+      }
+    }
+
+    if (item.postAction === 'notify' && settings.notifyOnComplete) {
+      this.hooks.onNotify?.('Download Complete', item.filename)
+    } else if (item.postAction === 'open') {
+      await this.hooks.onOpenFile?.(item.savePath)
+    } else if (item.postAction === 'show_in_folder') {
+      this.hooks.onShowInFolder?.(item.savePath)
     }
   }
 
@@ -702,10 +796,11 @@ export class DownloadEngine {
     task: ActiveTask,
     requestHints?: { cookieHeader?: string; userAgent?: string }
   ): Promise<void> {
+    const settings = this.store.getSettings()
     const fileExists = await this.fileExists(item.tempPath)
     const handle = await fsp.open(item.tempPath, fileExists ? 'r+' : 'w+')
     try {
-      if (!fileExists && item.totalBytes > 0) {
+      if (!fileExists && settings.preallocateSegments && item.totalBytes > 0) {
         await handle.truncate(item.totalBytes)
       }
 
@@ -946,7 +1041,6 @@ export class DownloadEngine {
       // Fall back to byte-0 range GET below
     }
 
-    // Fallback: Range: bytes=0-0 GET probe
     const getProbe = await this.requestOnce(
       url,
       'GET',
@@ -993,6 +1087,7 @@ export class DownloadEngine {
   ): Promise<{ res: http.IncomingMessage; finalUrl: string }> {
     const parsed = new URL(url)
     const transport = parsed.protocol === 'https:' ? https : http
+    const timeoutMs = Math.max(5000, this.store.getSettings().requestTimeoutSec * 1000)
 
     const result = await new Promise<{ res: http.IncomingMessage; finalUrl: string }>(
       (resolve, reject) => {
@@ -1005,6 +1100,7 @@ export class DownloadEngine {
           parsed,
           {
             method,
+            timeout: timeoutMs,
             headers: {
               'User-Agent': headers['User-Agent'] || 'Cascade/1.0',
               ...headers
@@ -1015,6 +1111,10 @@ export class DownloadEngine {
             resolve({ res, finalUrl: url })
           }
         )
+
+        req.on('timeout', () => {
+          req.destroy(new Error('Request timed out'))
+        })
 
         const onAbort = (): void => {
           req.destroy(new Error('Aborted'))
@@ -1040,22 +1140,18 @@ export class DownloadEngine {
   }
 
   private async finalizeTempFile(item: DownloadItemRecord): Promise<void> {
-    // Re-check uniqueness right before final rename
+    const settings = this.store.getSettings()
     const dir = path.dirname(item.savePath)
-    const target = await this.resolveUniquePath(dir, path.basename(item.savePath))
+    const target =
+      settings.duplicatePolicy === 'overwrite'
+        ? item.savePath
+        : await this.resolveUniquePath(dir, path.basename(item.savePath))
     item.savePath = target
     item.filename = path.basename(target)
-    await fsp.rename(item.tempPath, item.savePath)
-  }
-
-  private async runPostAction(item: DownloadItemRecord): Promise<void> {
-    if (item.postAction === 'notify') {
-      this.hooks.onNotify?.('Download Complete', item.filename)
-    } else if (item.postAction === 'open') {
-      await this.hooks.onOpenFile?.(item.savePath)
-    } else if (item.postAction === 'show_in_folder') {
-      this.hooks.onShowInFolder?.(item.savePath)
+    if (settings.duplicatePolicy === 'overwrite') {
+      await this.safeUnlink(item.savePath)
     }
+    await fsp.rename(item.tempPath, item.savePath)
   }
 
   private deriveFilenameFromUrl(rawUrl: string): string {

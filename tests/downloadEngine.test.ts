@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DownloadEngine } from '../src/main/download/downloadEngine'
 import { TokenBucket } from '../src/main/download/tokenBucket'
 import { CascadeStore } from '../src/main/store'
-import type { DownloadEngineSnapshot } from '../src/shared/types'
+import type { DownloadEngineSnapshot, DownloadItemRecord } from '../src/shared/types'
 
 async function waitForCondition(
   predicate: () => boolean,
@@ -25,14 +25,13 @@ async function waitForCondition(
 
 describe('TokenBucket', () => {
   it('throttles consumption and supports live rate updates', async () => {
-    const bucket = new TokenBucket(64 * 1024) // 64 KB/s (16 KB initial capacity)
+    const bucket = new TokenBucket(64 * 1024)
     const t0 = Date.now()
     await bucket.consume(16 * 1024)
     await bucket.consume(16 * 1024)
     const elapsed = Date.now() - t0
     expect(elapsed).toBeGreaterThanOrEqual(180)
 
-    // Live unlock to unlimited should resolve immediately
     bucket.setRate(null)
     const t1 = Date.now()
     await bucket.consume(512 * 1024)
@@ -50,11 +49,13 @@ describe('DownloadEngine integration', () => {
   let store: CascadeStore
   let engine: DownloadEngine
   let latestSnapshot: DownloadEngineSnapshot
+  let startedItems: DownloadItemRecord[]
 
   beforeEach(async () => {
     tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cascade-test-'))
-    payload = crypto.randomBytes(1200 * 1024) // 1.2 MB
+    payload = crypto.randomBytes(1200 * 1024)
     expectedSha256 = crypto.createHash('sha256').update(payload).digest('hex')
+    startedItems = []
 
     server = http.createServer((req, res) => {
       if (req.url === '/archive.zip') {
@@ -80,7 +81,6 @@ describe('DownloadEngine integration', () => {
               'Content-Range': `bytes ${start}-${end}/${payload.length}`,
               'Content-Length': slice.length
             })
-            // Stream in small chunks so pause/throttle tests have observable mid-flight state
             let cursor = 0
             const pushChunk = (): void => {
               if (res.destroyed) return
@@ -131,6 +131,9 @@ describe('DownloadEngine integration', () => {
     engine = new DownloadEngine(store, {
       onSnapshot: (snap) => {
         latestSnapshot = snap
+      },
+      onStarted: (item) => {
+        startedItems.push(item)
       }
     })
     latestSnapshot = engine.getSnapshot()
@@ -143,67 +146,84 @@ describe('DownloadEngine integration', () => {
     await fsp.rm(tmpDir, { recursive: true, force: true })
   })
 
-  it('downloads with 4 segments, auto-sorts into Archives, and verifies SHA-256', async () => {
+  it('defaults to Google search engine and full settings defaults', () => {
+    const s = store.getSettings()
+    expect(s.searchEngine).toBe('google')
+    expect(s.showDownloadStartedPopup).toBe(true)
+    expect(s.duplicatePolicy).toBe('rename')
+    expect(s.autoRetryCount).toBe(2)
+
+    store.updateSettings({ searchEngine: 'brave', duplicatePolicy: 'overwrite' })
+    expect(store.getSettings().searchEngine).toBe('brave')
+    store.resetSettings()
+    expect(store.getSettings().searchEngine).toBe('google')
+    expect(store.getSettings().duplicatePolicy).toBe('rename')
+  })
+
+  it('fires onStarted popup event, downloads with 4 segments, auto-sorts, and auto-verifies SHA-256', async () => {
+    store.updateSettings({ autoVerifyChecksum: true })
     const id = await engine.addDownload({
       url: `${baseUrl}/archive.zip`,
       segments: 4
     })
 
-    await waitForCondition(
-      () => latestSnapshot.items.find((i) => i.id === id)?.status === 'completed'
-    )
+    expect(startedItems.some((item) => item.id === id)).toBe(true)
+
+    await waitForCondition(() => {
+      const item = latestSnapshot.items.find((i) => i.id === id)
+      return Boolean(item && item.status === 'completed' && item.checksumSha256)
+    })
 
     const item = latestSnapshot.items.find((i) => i.id === id)!
     expect(item.segmentsActual).toBe(4)
     expect(item.category).toBe('archives')
     expect(item.savePath).toContain(`${path.sep}Archives${path.sep}`)
     expect(item.downloadedBytes).toBe(payload.length)
-
-    const checksum = await engine.computeChecksum(id, expectedSha256)
-    expect(checksum.sha256).toBe(expectedSha256)
-    expect(checksum.matches).toBe(true)
+    expect(item.checksumSha256).toBe(expectedSha256)
   })
 
-  it('pauses mid-transfer, adjusts speed limit live, resumes via HTTP Range, and persists history', async () => {
-    const id = await engine.addDownload({
+  it('supports exactSavePath, duplicatePolicy overwrite, pause/resume, and persistence', async () => {
+    const customTarget = path.join(tmpDir, 'custom-dir', 'my-bundle.zip')
+    store.updateSettings({ duplicatePolicy: 'overwrite' })
+
+    const id1 = await engine.addDownload({
       url: `${baseUrl}/archive.zip`,
+      exactSavePath: customTarget,
       segments: 1,
       speedLimitBps: 120 * 1024
     })
 
     await waitForCondition(() => {
-      const item = latestSnapshot.items.find((i) => i.id === id)
+      const item = latestSnapshot.items.find((i) => i.id === id1)
       return Boolean(item && item.status === 'downloading' && item.downloadedBytes >= 64 * 1024)
     })
 
-    engine.pause(id)
-    const pausedItem = engine.getSnapshot().items.find((i) => i.id === id)!
+    engine.pause(id1)
+    const pausedItem = engine.getSnapshot().items.find((i) => i.id === id1)!
     expect(pausedItem.status).toBe('paused')
-    const bytesAtPause = pausedItem.downloadedBytes
-    expect(bytesAtPause).toBeGreaterThan(0)
-    expect(bytesAtPause).toBeLessThan(payload.length)
+    expect(pausedItem.downloadedBytes).toBeGreaterThan(0)
+    expect(pausedItem.downloadedBytes).toBeLessThan(payload.length)
 
-    // Adjust speed limit live while paused and resume
-    engine.setFileSpeedLimit(id, null)
-    engine.resume(id)
+    engine.setFileSpeedLimit(id1, null)
+    engine.resume(id1)
 
     await waitForCondition(
-      () => latestSnapshot.items.find((i) => i.id === id)?.status === 'completed'
+      () => latestSnapshot.items.find((i) => i.id === id1)?.status === 'completed'
     )
 
-    const completedItem = latestSnapshot.items.find((i) => i.id === id)!
+    const completedItem = latestSnapshot.items.find((i) => i.id === id1)!
+    expect(completedItem.savePath).toBe(customTarget)
     expect(completedItem.downloadedBytes).toBe(payload.length)
 
-    const checksum = await engine.computeChecksum(id, expectedSha256)
+    const checksum = await engine.computeChecksum(id1, expectedSha256)
     expect(checksum.matches).toBe(true)
 
-    // Verify persistence across store reload
     await store.flush()
     const reloadedStore = new CascadeStore(
       path.join(tmpDir, 'userData'),
       path.join(tmpDir, 'downloads')
     )
-    const reloaded = reloadedStore.getState().downloads.find((d) => d.id === id)
+    const reloaded = reloadedStore.getState().downloads.find((d) => d.id === id1)
     expect(reloaded?.status).toBe('completed')
     expect(reloaded?.checksumSha256).toBe(expectedSha256)
   })

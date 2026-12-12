@@ -6,7 +6,8 @@ import type {
   BrowserSettings,
   BrowserSnapshot,
   DownloadEngineSnapshot,
-  DownloadPriority
+  DownloadPriority,
+  DownloadStartedEvent
 } from '../shared/types'
 
 const api: CascadeApi = {
@@ -39,13 +40,22 @@ const api: CascadeApi = {
   removeBookmark: (id) => ipcRenderer.invoke(IPC_CHANNELS.BOOKMARK_REMOVE, id),
   updateSettings: (patch: Partial<BrowserSettings>) =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
+  resetSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
+  exportSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_EXPORT),
+  importSettings: (json: string) => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMPORT, json),
+  clearBrowsingData: (kind) => ipcRenderer.invoke(IPC_CHANNELS.PRIVACY_CLEAR_DATA, kind),
+  resetBlockedCount: () => ipcRenderer.invoke(IPC_CHANNELS.PRIVACY_RESET_BLOCKED),
   setOverlayInset: (inset) => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_INSET, inset),
   chooseDirectory: (defaultPath) => ipcRenderer.invoke(IPC_CHANNELS.OPEN_PATH_DIALOG, defaultPath),
+  openFolderPath: (folderPath) => ipcRenderer.invoke(IPC_CHANNELS.OPEN_FOLDER_PATH, folderPath),
 
   minimizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MINIMIZE),
   maximizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE),
   closeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
   isWindowMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+  dismissDownloadPopup: () => ipcRenderer.invoke(IPC_CHANNELS.POPUP_DISMISS),
+  setDownloadPopupHover: (hovering) => ipcRenderer.invoke(IPC_CHANNELS.POPUP_HOVER, hovering),
+  openStudioFromPopup: () => ipcRenderer.invoke(IPC_CHANNELS.POPUP_OPEN_STUDIO),
 
   getDownloadSnapshot: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_GET_SNAPSHOT),
   onDownloadSnapshotUpdated: (cb) => {
@@ -53,6 +63,11 @@ const api: CascadeApi = {
       cb(snapshot)
     ipcRenderer.on(IPC_CHANNELS.DOWNLOAD_SNAPSHOT_UPDATED, listener)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_SNAPSHOT_UPDATED, listener)
+  },
+  onDownloadStarted: (cb) => {
+    const listener = (_ev: Electron.IpcRendererEvent, ev: DownloadStartedEvent): void => cb(ev)
+    ipcRenderer.on(IPC_CHANNELS.DOWNLOAD_STARTED, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_STARTED, listener)
   },
   addDownload: (options: AddDownloadOptions) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_ADD, options),
   pauseDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_PAUSE, id),

@@ -9,6 +9,9 @@ export interface TabManagerHooks {
   getSettings: () => BrowserSettings
 }
 
+const CHROME_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
 export class TabManager {
   private readonly win: BrowserWindow
   private readonly hooks: TabManagerHooks
@@ -26,10 +29,24 @@ export class TabManager {
     this.suspendTimer = setInterval(() => this.checkAutoSuspend(), 30_000)
   }
 
-  init(): void {
-    if (this.tabs.length === 0) {
-      this.createTab(INTERNAL_URLS.NEWTAB)
+  init(lastSessionTabs?: string[]): void {
+    if (this.tabs.length > 0) return
+    const settings = this.hooks.getSettings()
+    if (settings.startupBehavior === 'restore' && lastSessionTabs && lastSessionTabs.length > 0) {
+      lastSessionTabs.forEach((url, idx) => {
+        this.createTab(url, idx === 0)
+      })
+      return
     }
+    if (settings.startupBehavior === 'downloads') {
+      this.createTab(INTERNAL_URLS.DOWNLOADS, true)
+      return
+    }
+    if (settings.startupBehavior === 'homepage' && settings.homepageUrl.trim()) {
+      this.createTab(settings.homepageUrl.trim(), true)
+      return
+    }
+    this.createTab(INTERNAL_URLS.NEWTAB, true)
   }
 
   dispose(): void {
@@ -63,7 +80,6 @@ export class TabManager {
   }
 
   createTab(rawUrl: string = INTERNAL_URLS.NEWTAB, activate = true): string {
-    // Reuse existing Downloads tab if user triggers Ctrl+J or opens cascade://downloads
     if (rawUrl === INTERNAL_URLS.DOWNLOADS) {
       const existing = this.tabs.find((t) => t.url === INTERNAL_URLS.DOWNLOADS)
       if (existing) {
@@ -71,11 +87,19 @@ export class TabManager {
         return existing.id
       }
     }
+    if (rawUrl === INTERNAL_URLS.SETTINGS) {
+      const existing = this.tabs.find((t) => t.url === INTERNAL_URLS.SETTINGS)
+      if (existing) {
+        this.activateTab(existing.id)
+        return existing.id
+      }
+    }
 
+    const settings = this.hooks.getSettings()
     const id = crypto.randomUUID()
     const normalized = isInternalUrl(rawUrl)
       ? rawUrl
-      : normalizeUrlInput(rawUrl, this.hooks.getSettings().searchEngine)
+      : normalizeUrlInput(rawUrl, settings.searchEngine, settings.customSearchUrl)
 
     const tab: TabInfo = {
       id,
@@ -145,7 +169,8 @@ export class TabManager {
     const tab = this.tabs.find((t) => t.id === tabId)
     if (!tab) return
 
-    const target = normalizeUrlInput(urlOrQuery, this.hooks.getSettings().searchEngine)
+    const settings = this.hooks.getSettings()
+    const target = normalizeUrlInput(urlOrQuery, settings.searchEngine, settings.customSearchUrl)
     tab.url = target
     tab.suspended = false
     tab.lastActiveAt = Date.now()
@@ -212,7 +237,6 @@ export class TabManager {
     tab.suspended = true
     tab.isLoading = false
     if (tabId === this.activeTabId) {
-      // If active tab was manually suspended, jump to another tab or show placeholder
       const other = this.tabs.find((t) => t.id !== tabId)
       if (other) {
         this.activateTab(other.id)
@@ -268,18 +292,25 @@ export class TabManager {
     const existing = this.views.get(tab.id)
     if (existing) return existing
 
+    const settings = this.hooks.getSettings()
     const view = new WebContentsView({
       webPreferences: {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        spellcheck: true
+        spellcheck: settings.spellcheckEnabled
       }
     })
 
     this.views.set(tab.id, view)
     this.win.contentView.addChildView(view)
     const wc = view.webContents
+
+    if (settings.userAgentMode === 'chrome') {
+      wc.setUserAgent(CHROME_UA)
+    } else if (settings.userAgentMode === 'custom' && settings.customUserAgent.trim()) {
+      wc.setUserAgent(settings.customUserAgent.trim())
+    }
 
     wc.setWindowOpenHandler(({ url }) => {
       this.createTab(url, true)
