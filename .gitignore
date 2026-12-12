@@ -4,6 +4,7 @@ dist/
 release/
 .vite/
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db
 assets/icon-source.jpg
