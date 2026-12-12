@@ -38,6 +38,7 @@ mac:
   darkModeSupport: true
 linux:
   icon: build/icon.png
+  maintainer: "Shreyyy <mishravishu2009@gmail.com>"
   category: Network;WebBrowser
   artifactName: "${productName}-${version}-linux-${arch}.${ext}"
   target:

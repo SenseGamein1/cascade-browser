@@ -1,9 +1,12 @@
 {
   "name": "cascade-browser",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Cascade — A lightweight, Apple-inspired browser built for total control over every download.",
   "main": "out/main/index.js",
-  "author": "SenseGamein1",
+  "author": {
+    "name": "Shreyyy",
+    "email": "mishravishu2009@gmail.com"
+  },
   "license": "MIT",
   "homepage": "https://github.com/SenseGamein1/cascade-browser",
   "repository": {
@@ -18,9 +21,9 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "test": "vitest run",
     "icons": "node scripts/generate-icons.mjs",
-    "package:win": "npm run build && electron-builder --win --x64",
-    "package:mac": "npm run build && electron-builder --mac",
-    "package:linux": "npm run build && electron-builder --linux",
+    "package:win": "npm run build && electron-builder --win --x64 --publish never",
+    "package:mac": "npm run build && electron-builder --mac --publish never",
+    "package:linux": "npm run build && electron-builder --linux --publish never",
     "package": "npm run build && electron-builder"
   },
   "dependencies": {
