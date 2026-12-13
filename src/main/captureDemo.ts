@@ -161,22 +161,22 @@ export async function maybeCaptureDemoScreenshots(
   const imgStudio = await win.webContents.capturePage()
   await fsp.writeFile(path.join(outDir, 'downloads-studio.png'), imgStudio.toPNG())
 
-  // 3. Click first speed-limit button to showcase inline popover, then capture
+  // 3. Click first download row to showcase the right-hand Inspector, then capture
   await win.webContents.executeJavaScript(`
     (() => {
-      const btn = document.querySelector('button[title="Set live speed cap for this file"]');
-      if (btn) btn.click();
+      const row = document.querySelector('button[title="Inspect File Details"]');
+      if (row) row.click();
     })();
   `)
   await wait(450)
   const imgPopover = await win.webContents.capturePage()
   await fsp.writeFile(path.join(outDir, 'speed-limiter-popover.png'), imgPopover.toPNG())
 
-  // 4. Close popover, switch to Frosted Pearl Light Mode and capture Downloads Studio
+  // 4. Close inspector, switch to Frosted Pearl Light Mode and capture Downloads page
   await win.webContents.executeJavaScript(`
     (() => {
-      const closeBtn = document.querySelector('button[aria-label="Close speed limiter"]');
-      if (closeBtn) closeBtn.click();
+      const row = document.querySelector('button[title="Inspect File Details"]');
+      if (row) row.click();
     })();
   `)
   store.updateSettings({ theme: 'light' })

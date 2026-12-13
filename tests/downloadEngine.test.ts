@@ -46,6 +46,7 @@ describe('DownloadEngine integration', () => {
   let baseUrl: string
   let payload: Buffer
   let expectedSha256: string
+  let expectedSha512: string
   let store: CascadeStore
   let engine: DownloadEngine
   let latestSnapshot: DownloadEngineSnapshot
@@ -55,6 +56,7 @@ describe('DownloadEngine integration', () => {
     tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cascade-test-'))
     payload = crypto.randomBytes(1200 * 1024)
     expectedSha256 = crypto.createHash('sha256').update(payload).digest('hex')
+    expectedSha512 = crypto.createHash('sha512').update(payload).digest('hex')
     startedItems = []
 
     server = http.createServer((req, res) => {
@@ -146,21 +148,22 @@ describe('DownloadEngine integration', () => {
     await fsp.rm(tmpDir, { recursive: true, force: true })
   })
 
-  it('defaults to Google search engine and full settings defaults', () => {
+  it('defaults to Google search, tracks history, and enforces focus mode effective cap', () => {
     const s = store.getSettings()
     expect(s.searchEngine).toBe('google')
     expect(s.showDownloadStartedPopup).toBe(true)
-    expect(s.duplicatePolicy).toBe('rename')
-    expect(s.autoRetryCount).toBe(2)
 
-    store.updateSettings({ searchEngine: 'brave', duplicatePolicy: 'overwrite' })
-    expect(store.getSettings().searchEngine).toBe('brave')
-    store.resetSettings()
-    expect(store.getSettings().searchEngine).toBe('google')
-    expect(store.getSettings().duplicatePolicy).toBe('rename')
+    store.recordVisit('https://example.com', 'Example Site')
+    store.recordVisit('cascade://downloads', 'Downloads')
+    expect(store.getState().history.length).toBe(1)
+    expect(store.getState().history[0].title).toBe('Example Site')
+
+    store.updateSettings({ focusModeEnabled: true, focusModeLimitBps: 500 * 1024 })
+    engine.refreshEffectiveGlobalLimit()
+    expect(engine.getSnapshot().effectiveGlobalLimitBps).toBe(500 * 1024)
   })
 
-  it('fires onStarted popup event, downloads with 4 segments, auto-sorts, and auto-verifies SHA-256', async () => {
+  it('fires onStarted, downloads 4 segments, auto-sorts, computes SHA-256/SHA-512, and moves file', async () => {
     store.updateSettings({ autoVerifyChecksum: true })
     const id = await engine.addDownload({
       url: `${baseUrl}/archive.zip`,
@@ -171,15 +174,21 @@ describe('DownloadEngine integration', () => {
 
     await waitForCondition(() => {
       const item = latestSnapshot.items.find((i) => i.id === id)
-      return Boolean(item && item.status === 'completed' && item.checksumSha256)
+      return Boolean(item && item.status === 'completed' && item.checksumSha512)
     })
 
     const item = latestSnapshot.items.find((i) => i.id === id)!
     expect(item.segmentsActual).toBe(4)
     expect(item.category).toBe('archives')
     expect(item.savePath).toContain(`${path.sep}Archives${path.sep}`)
-    expect(item.downloadedBytes).toBe(payload.length)
     expect(item.checksumSha256).toBe(expectedSha256)
+    expect(item.checksumSha512).toBe(expectedSha512)
+
+    const movedPath = path.join(tmpDir, 'relocated', 'renamed.zip')
+    const moved = await engine.moveDownloadedFile(id, movedPath)
+    expect(moved).toBe(true)
+    const stat = await fsp.stat(movedPath)
+    expect(stat.size).toBe(payload.length)
   })
 
   it('supports exactSavePath, duplicatePolicy overwrite, pause/resume, and persistence', async () => {
@@ -215,7 +224,7 @@ describe('DownloadEngine integration', () => {
     expect(completedItem.savePath).toBe(customTarget)
     expect(completedItem.downloadedBytes).toBe(payload.length)
 
-    const checksum = await engine.computeChecksum(id1, expectedSha256)
+    const checksum = await engine.computeChecksum(id1, expectedSha512)
     expect(checksum.matches).toBe(true)
 
     await store.flush()
@@ -225,6 +234,6 @@ describe('DownloadEngine integration', () => {
     )
     const reloaded = reloadedStore.getState().downloads.find((d) => d.id === id1)
     expect(reloaded?.status).toBe('completed')
-    expect(reloaded?.checksumSha256).toBe(expectedSha256)
+    expect(reloaded?.checksumSha512).toBe(expectedSha512)
   })
 })

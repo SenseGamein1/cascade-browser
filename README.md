@@ -46,27 +46,27 @@
       <sub>Minimal top bar, unified omnibox, Tracker Shield, and live Download Pill.</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/downloads-studio.png" alt="Cascade Downloads Studio" />
+      <img src="docs/screenshots/downloads-studio.png" alt="Cascade Downloads Workspace" />
       <br />
-      <strong>Downloads Studio (<code>cascade://downloads</code>)</strong>
+      <strong>Crafted Downloads Workspace (<code>cascade://downloads</code>)</strong>
       <br />
-      <sub>Real-time throughput sparkline, global cap, priority queue &amp; category filters.</sub>
+      <sub>Finder-inspired sidebar, chronological grouping, batch URL import &amp; live waveform.</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/speed-limiter-popover.png" alt="Inline Per-File Speed Limiter" />
+      <img src="docs/screenshots/speed-limiter-popover.png" alt="Slide-in File Inspector and Live Speed Limiter" />
       <br />
-      <strong>Live Per-File Speed Limiter Popover</strong>
+      <strong>Slide-in Inspector &amp; Live Speed Limiter</strong>
       <br />
-      <sub>Cap any file (e.g. <code>250 KB/s</code>, <code>5 MB/s</code>, or custom KB/s) live without restarting.</sub>
+      <sub>Cap speed per file, inspect 8× connections, move files, or verify SHA-256/512 hashes.</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/screenshots/downloads-studio-light.png" alt="Cascade Frosted Pearl Light Mode" />
       <br />
-      <strong>Frosted Pearl Light Mode</strong>
+      <strong>Calm Light Mode &amp; Quick Storage Controls</strong>
       <br />
-      <sub>macOS Sequoia &amp; visionOS-inspired translucency with purposeful color coding.</sub>
+      <sub>Toggle &ldquo;Ask where to save&rdquo;, Focus Mode cap, and open folders in one click.</sub>
     </td>
   </tr>
 </table>
@@ -80,13 +80,13 @@ Most minimal browsers strip away download controls—leaving no persistent histo
 | Capability | What Cascade Gives You |
 | :--- | :--- |
 | 🎚️ **Live Per-File Speed Caps** | Throttle individual downloads (`250 KB/s`, `500 KB/s`, `1 MB/s`, `5 MB/s`, or custom KB/s) in real time via token-bucket rate limiting—no restart needed. |
-| 🌐 **Global Bandwidth Ceiling** | Cap aggregate download speed across all active files so browsing, gaming, and video calls never lag. |
+| 🌐 **Global Cap, Focus Mode & Quiet Hours** | Set a global ceiling, toggle 1-click **Focus Cap** (`500 KB/s`), or schedule **Quiet Hours** so browsing, gaming, and video calls never lag. |
 | ⏸️ **True Pause & HTTP Range Resume** | Pause any transfer cleanly and resume right from the exact byte offset—even across browser restarts. |
-| ⚡ **Multi-Segment Acceleration** | Split supported files into 4 or 8 parallel byte-range connections for maximum throughput when uncapped. |
-| 🗂️ **Smart Auto-Sorting Folders** | Automatically route files into `Videos`, `Audio`, `Images`, `Documents`, `Archives`, and `Installers` with customizable folder rules. |
-| 🔐 **Built-in SHA-256 & MD5 Verifier** | Compute and compare file checksums directly on any completed download card—no terminal tools required. |
-| ⏰ **Scheduler & Post-Actions** | Schedule downloads for later, set `High / Normal / Low` queue priorities, and auto-notify or open on completion. |
-| 🪶 **Lightweight RAM Footprint** | Auto-suspends inactive tabs after inactivity, blocks ads & trackers natively, and skips crypto/AI/news bloat. |
+| ⚡ **Multi-Segment & Batch Import** | Split files into up to 16 parallel byte-range connections, paste URLs anywhere (`Ctrl/Cmd + V`), or batch-import multiple links at once. |
+| 🗂️ **Ask Where to Save & Smart Folders** | Toggle **Ask where to save each file** on demand, or let Cascade auto-sort into `Videos`, `Audio`, `Images`, `Documents`, `Archives`, and `Installers`. |
+| 🔐 **Built-in Multi-Hash Verifier** | Compute and compare `SHA-256`, `MD5`, `SHA-1`, and `SHA-512` hashes directly in the file inspector, plus move/rename completed files. |
+| 🔔 **Chrome-Style Download Popup** | Sleek top-right toast card pops below the Download Pill on start with live speed, Pause/Resume, and Show in Folder actions. |
+| 🧭 **Full Browser Essentials (Zero Bloat)** | Google default search, Find in Page (`Ctrl/Cmd + F`), Page Zoom, Pin/Mute Tabs, Reopen Closed Tabs (`Ctrl/Cmd + Shift + T`), History, Bookmarks Manager, Private Windows, DevTools, Print, and auto-sleeping background tabs. |
 
 ### Purposeful Color Coding
 - **Sapphire / Cyan:** Active downloads & live throughput sparkline
@@ -122,11 +122,16 @@ Most minimal browsers strip away download controls—leaving no persistent histo
 
 | Action | Windows / Linux | macOS |
 | :--- | :--- | :--- |
-| **Open Downloads Studio** | `Ctrl + J` | `Cmd + J` |
-| **New Tab** | `Ctrl + T` | `Cmd + T` |
+| **Open Downloads** | `Ctrl + J` | `Cmd + J` |
+| **Open History** | `Ctrl + H` | `Cmd + H` |
+| **Open Bookmarks Manager** | `Ctrl + Shift + O` | `Cmd + Shift + O` |
+| **New Tab / Reopen Closed Tab** | `Ctrl + T` / `Ctrl + Shift + T` | `Cmd + T` / `Cmd + Shift + T` |
+| **New Private Window** | `Ctrl + Shift + N` | `Cmd + Shift + N` |
 | **Close Active Tab** | `Ctrl + W` | `Cmd + W` |
 | **Focus Address / Search Bar** | `Ctrl + L` | `Cmd + L` |
-| **Reload Page** | `Ctrl + R` / `F5` | `Cmd + R` |
+| **Find in Page** | `Ctrl + F` | `Cmd + F` |
+| **Zoom In / Out / Reset** | `Ctrl + +` / `-` / `0` | `Cmd + +` / `-` / `0` |
+| **Reload / Print / DevTools** | `Ctrl + R` / `Ctrl + P` / `F12` | `Cmd + R` / `Cmd + P` / `F12` |
 | **Toggle Bookmarks Bar** | `Ctrl + Shift + B` | `Cmd + Shift + B` |
 | **Back / Forward** | `Alt + Left` / `Alt + Right` | `Option + Left` / `Option + Right` |
 

@@ -7,7 +7,8 @@ import type {
   BrowserSnapshot,
   DownloadEngineSnapshot,
   DownloadPriority,
-  DownloadStartedEvent
+  DownloadStartedEvent,
+  FindResult
 } from '../shared/types'
 
 const api: CascadeApi = {
@@ -23,6 +24,11 @@ const api: CascadeApi = {
     ipcRenderer.on(IPC_CHANNELS.SHORTCUT_TRIGGERED, listener)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.SHORTCUT_TRIGGERED, listener)
   },
+  onFindResult: (cb) => {
+    const listener = (_ev: Electron.IpcRendererEvent, res: FindResult): void => cb(res)
+    ipcRenderer.on(IPC_CHANNELS.PAGE_FIND_RESULT, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.PAGE_FIND_RESULT, listener)
+  },
 
   createTab: (url) => ipcRenderer.invoke(IPC_CHANNELS.TAB_CREATE, url),
   activateTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_ACTIVATE, tabId),
@@ -34,10 +40,30 @@ const api: CascadeApi = {
   stopTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_STOP, tabId),
   suspendTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_SUSPEND, tabId),
   suspendInactiveTabs: () => ipcRenderer.invoke(IPC_CHANNELS.TAB_SUSPEND_INACTIVE),
+  pinTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_PIN, tabId),
+  muteTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_MUTE, tabId),
+  duplicateTab: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_DUPLICATE, tabId),
+  closeOtherTabs: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_CLOSE_OTHERS, tabId),
+  reopenClosedTab: () => ipcRenderer.invoke(IPC_CHANNELS.TAB_REOPEN_CLOSED),
+  setTabZoom: (tabId, zoomFactor) => ipcRenderer.invoke(IPC_CHANNELS.TAB_SET_ZOOM, tabId, zoomFactor),
+  showTabContextMenu: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.TAB_SHOW_CONTEXT_MENU, tabId),
+
+  findInPage: (tabId, text, options) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PAGE_FIND, tabId, text, options),
+  stopFindInPage: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_FIND_STOP, tabId),
+  printPage: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_PRINT, tabId),
+  openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_DEVTOOLS, tabId),
+
+  getHistory: () => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET),
+  removeHistoryEntry: (id) => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_REMOVE, id),
+  clearHistory: () => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_CLEAR),
 
   toggleBookmark: (item: Omit<BookmarkItem, 'id' | 'createdAt'>) =>
     ipcRenderer.invoke(IPC_CHANNELS.BOOKMARK_TOGGLE, item),
+  updateBookmark: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.BOOKMARK_UPDATE, id, patch),
   removeBookmark: (id) => ipcRenderer.invoke(IPC_CHANNELS.BOOKMARK_REMOVE, id),
+  exportBookmarksHtml: () => ipcRenderer.invoke(IPC_CHANNELS.BOOKMARKS_EXPORT_HTML),
+
   updateSettings: (patch: Partial<BrowserSettings>) =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_UPDATE, patch),
   resetSettings: () => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET),
@@ -53,6 +79,7 @@ const api: CascadeApi = {
   maximizeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_MAXIMIZE),
   closeWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_CLOSE),
   isWindowMaximized: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_IS_MAXIMIZED),
+  openPrivateWindow: () => ipcRenderer.invoke(IPC_CHANNELS.WINDOW_NEW_PRIVATE),
   dismissDownloadPopup: () => ipcRenderer.invoke(IPC_CHANNELS.POPUP_DISMISS),
   setDownloadPopupHover: (hovering) => ipcRenderer.invoke(IPC_CHANNELS.POPUP_HOVER, hovering),
   openStudioFromPopup: () => ipcRenderer.invoke(IPC_CHANNELS.POPUP_OPEN_STUDIO),
@@ -70,6 +97,11 @@ const api: CascadeApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.DOWNLOAD_STARTED, listener)
   },
   addDownload: (options: AddDownloadOptions) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_ADD, options),
+  addBatchDownloads: (items: AddDownloadOptions[]) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_BATCH_ADD, items),
+  pickSavePath: (defaultFilename: string) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_PICK_SAVE_PATH, defaultFilename),
+  moveDownloadedFile: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_MOVE_FILE, id),
   pauseDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_PAUSE, id),
   resumeDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_RESUME, id),
   cancelDownload: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_CANCEL, id),

@@ -32,6 +32,8 @@ export type UserAgentMode = 'default' | 'chrome' | 'custom'
 
 export type ProxyMode = 'system' | 'direct' | 'custom'
 
+export type SitePermissionPolicy = 'ask' | 'allow' | 'block'
+
 export interface SegmentState {
   index: number
   start: number
@@ -69,6 +71,8 @@ export interface DownloadItemRecord {
   errorMessage?: string
   checksumSha256?: string
   checksumMd5?: string
+  checksumSha1?: string
+  checksumSha512?: string
   referrer?: string
   engineMode: 'custom' | 'electron'
 }
@@ -80,7 +84,14 @@ export interface FolderRules {
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system'
-export type SearchEngine = 'google' | 'duckduckgo' | 'brave' | 'bing' | 'startpage' | 'ecosia' | 'custom'
+export type SearchEngine =
+  | 'google'
+  | 'duckduckgo'
+  | 'brave'
+  | 'bing'
+  | 'startpage'
+  | 'ecosia'
+  | 'custom'
 
 export interface BrowserSettings {
   // General & Startup
@@ -89,6 +100,8 @@ export interface BrowserSettings {
   startupBehavior: StartupBehavior
   homepageUrl: string
   spellcheckEnabled: boolean
+  defaultZoomPercent: number
+  confirmCloseMultipleTabs: boolean
 
   // Appearance & Toolbar
   theme: ThemeMode
@@ -98,17 +111,21 @@ export interface BrowserSettings {
   showHomeButton: boolean
   showSleepTabsButton: boolean
   showBlockedBadge: boolean
+  showDownloadPillSpeed: boolean
 
-  // Privacy & Shield
+  // Privacy, Security & Permissions
   adBlockEnabled: boolean
   sendDntHeader: boolean
   httpsOnlyMode: boolean
   blockThirdPartyCookies: boolean
+  saveBrowsingHistory: boolean
+  sitePermissionDefault: SitePermissionPolicy
   userAgentMode: UserAgentMode
   customUserAgent: string
 
   // Performance & Memory
   tabSuspendMinutes: number
+  muteBackgroundTabs: boolean
   hardwareAcceleration: boolean
   preallocateSegments: boolean
 
@@ -120,14 +137,21 @@ export interface BrowserSettings {
   autoOpenDownloadsTab: boolean
   notifyOnComplete: boolean
 
-  // Speed, Engine & Network
+  // Speed, Engine, Scheduler & Network
   globalSpeedLimitBps: number | null
   defaultFileSpeedLimitBps: number | null
+  focusModeEnabled: boolean
+  focusModeLimitBps: number
+  quietHoursEnabled: boolean
+  quietHoursStart: string
+  quietHoursEnd: string
+  quietHoursLimitBps: number
   maxConcurrentDownloads: number
   defaultSegments: number
   autoRetryCount: number
   autoRetryDelaySec: number
   requestTimeoutSec: number
+  maxRedirects: number
   autoVerifyChecksum: boolean
   defaultPostAction: PostAction
   proxyMode: ProxyMode
@@ -144,6 +168,10 @@ export interface TabInfo {
   canGoBack: boolean
   canGoForward: boolean
   suspended: boolean
+  pinned: boolean
+  muted: boolean
+  audible: boolean
+  zoomFactor: number
   lastActiveAt: number
 }
 
@@ -155,14 +183,31 @@ export interface BookmarkItem {
   createdAt: number
 }
 
+export interface HistoryEntry {
+  id: string
+  url: string
+  title: string
+  favicon?: string
+  visitedAt: number
+  visitCount: number
+}
+
+export interface FindResult {
+  activeMatchOrdinal: number
+  matches: number
+  requestId: number
+}
+
 export interface DownloadEngineSnapshot {
   items: DownloadItemRecord[]
   globalSpeedLimitBps: number | null
+  effectiveGlobalLimitBps: number | null
   aggregateSpeedBps: number
   speedHistory: number[]
   activeCount: number
   queuedCount: number
   completedCount: number
+  totalDownloadedBytes: number
 }
 
 export interface DownloadStartedEvent {
@@ -190,6 +235,8 @@ export interface AddDownloadOptions {
 export interface ChecksumResult {
   sha256: string
   md5: string
+  sha1: string
+  sha512: string
   matches?: boolean
 }
 
@@ -198,6 +245,8 @@ export interface BrowserSnapshot {
   activeTabId: string
   bookmarks: BookmarkItem[]
   blockedCount: number
+  canReopenClosedTab: boolean
+  isPrivate: boolean
   settings: BrowserSettings
   resolvedDark: boolean
   versions: {

@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
 import {
+  Bookmark,
+  Clock,
   Cpu,
   Download,
   ExternalLink,
@@ -30,6 +32,7 @@ import type {
   PostAction,
   ProxyMode,
   SearchEngine,
+  SitePermissionPolicy,
   StartupBehavior,
   ThemeMode,
   UiDensity,
@@ -47,16 +50,63 @@ type SettingsSection =
   | 'performance'
   | 'downloads'
   | 'engine'
+  | 'shortcuts'
   | 'about'
 
-const SECTIONS: Array<{ id: SettingsSection; label: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'general', label: 'General & Search', icon: Globe },
-  { id: 'appearance', label: 'Appearance', icon: Palette },
-  { id: 'privacy', label: 'Privacy & Shield', icon: Shield },
-  { id: 'performance', label: 'Performance & RAM', icon: Zap },
-  { id: 'downloads', label: 'Downloads & Folders', icon: Download },
-  { id: 'engine', label: 'Speed, Engine & Proxy', icon: Gauge },
-  { id: 'about', label: 'Shortcuts & About', icon: Info }
+const SECTIONS: Array<{
+  id: SettingsSection
+  label: string
+  keywords: string
+  icon: React.FC<{ className?: string }>
+}> = [
+  {
+    id: 'general',
+    label: 'General & Search',
+    keywords: 'google duckduckgo search startup homepage zoom spellcheck close tabs',
+    icon: Globe
+  },
+  {
+    id: 'appearance',
+    label: 'Appearance',
+    keywords: 'theme dark light accent density bookmarks home button sleep pill speed',
+    icon: Palette
+  },
+  {
+    id: 'privacy',
+    label: 'Privacy & Permissions',
+    keywords: 'adblock tracker shield dnt gpc https cookies history permissions user agent cache',
+    icon: Shield
+  },
+  {
+    id: 'performance',
+    label: 'Performance & RAM',
+    keywords: 'suspend sleep ram memory mute background gpu hardware acceleration preallocate',
+    icon: Zap
+  },
+  {
+    id: 'downloads',
+    label: 'Downloads & Folders',
+    keywords: 'location path folder ask save duplicate rename overwrite popup toast auto sort',
+    icon: Download
+  },
+  {
+    id: 'engine',
+    label: 'Speed, Scheduler & Proxy',
+    keywords: 'throttle cap bandwidth focus mode quiet hours concurrent threads retry timeout checksum sha256 proxy socks5',
+    icon: Gauge
+  },
+  {
+    id: 'shortcuts',
+    label: 'Keyboard Shortcuts',
+    keywords: 'hotkeys shortcuts ctrl cmd find print devtools zoom history bookmarks',
+    icon: Keyboard
+  },
+  {
+    id: 'about',
+    label: 'Backup & About',
+    keywords: 'export import reset json html version electron chromium node',
+    icon: Info
+  }
 ]
 
 const CATEGORY_LABELS: Array<{ key: FileCategory; label: string }> = [
@@ -83,7 +133,7 @@ const ToggleRow: React.FC<{
   checked: boolean
   onChange: (next: boolean) => void
 }> = ({ title, description, checked, onChange }) => (
-  <div className="flex items-center justify-between gap-4 py-2">
+  <div className="flex items-center justify-between gap-4 py-2.5">
     <div>
       <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">{title}</div>
       <div className="text-[11px] text-slate-500 dark:text-slate-400">{description}</div>
@@ -91,13 +141,13 @@ const ToggleRow: React.FC<{
     <button
       type="button"
       onClick={() => onChange(!checked)}
-      className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 shrink-0 ${
+      className={`w-10 h-5 rounded-full p-0.5 transition-colors duration-200 shrink-0 ${
         checked ? 'bg-sky-500' : 'bg-slate-900/15 dark:bg-white/15'
       }`}
       aria-pressed={checked}
     >
       <div
-        className={`w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+        className={`w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
           checked ? 'translate-x-5' : 'translate-x-0'
         }`}
       />
@@ -141,6 +191,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
     showNotice('Exported cascade-settings.json')
   }
 
+  const handleExportBookmarks = async (): Promise<void> => {
+    const html = await window.cascade.exportBookmarksHtml()
+    const blob = new Blob([html], { type: 'text/html' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'cascade-bookmarks.html'
+    a.click()
+    URL.revokeObjectURL(url)
+    showNotice('Exported cascade-bookmarks.html')
+  }
+
   const handleImportSettings = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -158,51 +220,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
   const visibleSections = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     if (!q) return SECTIONS
-    return SECTIONS.filter((s) => s.label.toLowerCase().includes(q))
+    return SECTIONS.filter(
+      (s) => s.label.toLowerCase().includes(q) || s.keywords.toLowerCase().includes(q)
+    )
   }, [searchQuery])
 
   const previewPath = useMemo(() => {
     const sep = window.cascade.platform === 'win32' ? '\\' : '/'
-    const sub = settings.folderRules.enabled ? `${sep}${settings.folderRules.subfolders.archives || 'Archives'}` : ''
+    const sub = settings.folderRules.enabled
+      ? `${sep}${settings.folderRules.subfolders.archives || 'Archives'}`
+      : ''
     return `${settings.folderRules.baseDir}${sub}${sep}archive.zip`
   }, [settings.folderRules])
 
   return (
-    <div className="h-full overflow-hidden cascade-ambient-bg flex">
+    <div className="h-full overflow-hidden bg-slate-50 dark:bg-[#0b0f18] flex">
       {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-slate-900/[0.06] dark:border-white/[0.08] glass-panel border-y-0 border-l-0 p-4 flex flex-col gap-3">
+      <aside className="w-64 shrink-0 border-r border-slate-200/80 dark:border-white/[0.07] bg-slate-100/70 dark:bg-[#0e131f] p-4 flex flex-col gap-3">
         <div>
           <h1 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Sliders className="w-4 h-4 text-sky-500" />
-            <span>Cascade Settings</span>
+            <span>Settings</span>
           </h1>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Fine-tune every browser &amp; download behavior
+            Browser, privacy &amp; download engine
           </p>
         </div>
 
-        <div className="flex items-center gap-2 px-2.5 h-8 rounded-xl bg-slate-900/5 dark:bg-white/5 ring-1 ring-slate-900/10 dark:ring-white/10">
+        <div className="flex items-center gap-2 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04]">
           <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Find a section..."
+            onChange={(e) => {
+              const val = e.target.value
+              setSearchQuery(val)
+              const q = val.trim().toLowerCase()
+              if (q) {
+                const first = SECTIONS.find(
+                  (s) => s.label.toLowerCase().includes(q) || s.keywords.toLowerCase().includes(q)
+                )
+                if (first) setActiveSection(first.id)
+              }
+            }}
+            placeholder="Search settings..."
             className="w-full bg-transparent text-xs outline-none text-slate-800 dark:text-slate-100 placeholder:text-slate-400"
           />
         </div>
 
-        <nav className="flex-1 space-y-1 overflow-y-auto">
+        <nav className="flex-1 space-y-0.5 overflow-y-auto">
           {visibleSections.map(({ id, label, icon: Icon }) => {
             const active = activeSection === id
             return (
               <button
                 key={id}
                 onClick={() => setActiveSection(id)}
-                className={`w-full px-3 py-2 rounded-2xl flex items-center gap-2.5 text-xs font-medium transition ${
+                className={`w-full px-3 py-2 rounded-lg flex items-center gap-2.5 text-xs font-medium transition ${
                   active
-                    ? 'bg-sky-500 text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/5'
+                    ? 'bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-white font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -213,7 +289,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
         </nav>
 
         {statusNotice && (
-          <div className="px-3 py-2 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
+          <div className="px-3 py-2 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
             {statusNotice}
           </div>
         )}
@@ -224,7 +300,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
         <div className="max-w-3xl space-y-5">
           {activeSection === 'general' && (
             <>
-              <section className="glass-panel rounded-3xl p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Search Engine
                 </h2>
@@ -236,7 +312,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                     <select
                       value={settings.searchEngine}
                       onChange={(e) => update({ searchEngine: e.target.value as SearchEngine })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       <option value="google">Google (Default)</option>
                       <option value="duckduckgo">DuckDuckGo</option>
@@ -258,18 +334,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                         value={settings.customSearchUrl}
                         onChange={(e) => update({ customSearchUrl: e.target.value })}
                         placeholder="https://kagi.com/search?q=%s"
-                        className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none font-mono text-[11px]"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
                       />
                     </div>
                   )}
                 </div>
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Startup &amp; Homepage
+                  Startup, Homepage &amp; Page Defaults
                 </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
                       On Launch
@@ -279,12 +355,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       onChange={(e) =>
                         update({ startupBehavior: e.target.value as StartupBehavior })
                       }
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
-                      <option value="newtab">Open New Tab Page</option>
-                      <option value="restore">Continue Where You Left Off</option>
-                      <option value="downloads">Open Downloads Studio</option>
-                      <option value="homepage">Open Homepage URL</option>
+                      <option value="newtab">New Tab Page</option>
+                      <option value="restore">Restore Last Session</option>
+                      <option value="downloads">Downloads Page</option>
+                      <option value="homepage">Homepage URL</option>
                     </select>
                   </div>
 
@@ -297,24 +373,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       value={settings.homepageUrl}
                       onChange={(e) => update({ homepageUrl: e.target.value })}
                       placeholder="https://www.google.com"
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Default Page Zoom
+                    </label>
+                    <select
+                      value={settings.defaultZoomPercent}
+                      onChange={(e) => update({ defaultZoomPercent: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    >
+                      {[75, 80, 90, 100, 110, 125, 150].map((pct) => (
+                        <option key={pct} value={pct}>
+                          {pct}%
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
-                <ToggleRow
-                  title="Built-in Spellchecker"
-                  description="Check spelling in web forms and text fields inside tabs (applies to newly opened tabs)."
-                  checked={settings.spellcheckEnabled}
-                  onChange={(v) => update({ spellcheckEnabled: v })}
-                />
+                <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                  <ToggleRow
+                    title="Built-in Spellchecker"
+                    description="Check spelling in web forms and text fields inside newly opened tabs."
+                    checked={settings.spellcheckEnabled}
+                    onChange={(v) => update({ spellcheckEnabled: v })}
+                  />
+                  <ToggleRow
+                    title="Confirm Before Closing Multiple Tabs"
+                    description="Ask for confirmation when closing the main window with more than 2 open tabs."
+                    checked={settings.confirmCloseMultipleTabs}
+                    onChange={(v) => update({ confirmCloseMultipleTabs: v })}
+                  />
+                </div>
               </section>
             </>
           )}
 
           {activeSection === 'appearance' && (
             <>
-              <section className="glass-panel rounded-3xl p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Theme &amp; Accent Palette
                 </h2>
@@ -331,10 +432,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       <button
                         key={id}
                         onClick={() => update({ theme: id as ThemeMode })}
-                        className={`p-3 rounded-2xl flex items-center gap-2 text-xs font-medium transition ${
+                        className={`p-3 rounded-xl flex items-center gap-2 text-xs font-medium transition ${
                           active
                             ? 'bg-sky-500 text-white shadow-sm'
-                            : 'bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
+                            : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -355,10 +456,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                         <button
                           key={opt.id}
                           onClick={() => update({ accentTheme: opt.id })}
-                          className={`p-2 rounded-2xl text-[11px] font-medium flex flex-col items-center gap-1.5 transition ${
+                          className={`p-2 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1.5 transition ${
                             active
-                              ? 'ring-2 ring-sky-500 bg-white/80 dark:bg-slate-800'
-                              : 'bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10'
+                              ? 'ring-2 ring-sky-500 bg-slate-100 dark:bg-slate-800'
+                              : 'bg-slate-50 dark:bg-white/5 hover:bg-slate-100'
                           }`}
                         >
                           <span className={`w-6 h-6 rounded-full bg-gradient-to-r ${opt.swatch}`} />
@@ -370,20 +471,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 </div>
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-2 divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <div className="pb-2 flex items-center justify-between text-xs">
                   <div>
                     <div className="font-semibold text-slate-800 dark:text-slate-100">
                       Toolbar Density
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Choose spacious visionOS proportions or compact tab strip height.
+                      Switch between comfortable spacing and compact vertical height.
                     </div>
                   </div>
                   <select
                     value={settings.uiDensity}
                     onChange={(e) => update({ uiDensity: e.target.value as UiDensity })}
-                    className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                   >
                     <option value="comfortable">Comfortable</option>
                     <option value="compact">Compact</option>
@@ -404,15 +505,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 />
                 <ToggleRow
                   title="Show Sleep Tabs Button"
-                  description="Show the quick RAM-saving Sleep Tabs pill in the tab bar when multiple tabs are open."
+                  description="Show the RAM-saving Sleep Tabs pill in the tab bar when multiple tabs are open."
                   checked={settings.showSleepTabsButton}
                   onChange={(v) => update({ showSleepTabsButton: v })}
                 />
                 <ToggleRow
                   title="Show Blocked Tracker Count Badge"
-                  description="Display the number of blocked trackers next to the Shield icon."
+                  description="Display the blocked tracker count on the Shield icon."
                   checked={settings.showBlockedBadge}
                   onChange={(v) => update({ showBlockedBadge: v })}
+                />
+                <ToggleRow
+                  title="Show Live Speed in Download Pill"
+                  description="Display real-time aggregate download speed inside the top-bar pill."
+                  checked={settings.showDownloadPillSpeed}
+                  onChange={(v) => update({ showDownloadPillSpeed: v })}
                 />
               </section>
             </>
@@ -420,14 +527,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
           {activeSection === 'privacy' && (
             <>
-              <section className="glass-panel rounded-3xl p-5 space-y-2 divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <div className="flex items-center justify-between pb-2">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                       Tracker Shield &amp; Network Privacy
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Currently blocked {browser.blockedCount} ad/tracker requests this session.
+                      Blocked {browser.blockedCount} ad/tracker requests this session.
                     </p>
                   </div>
                   <button
@@ -435,7 +542,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       void window.cascade.resetBlockedCount()
                       showNotice('Blocked counter reset')
                     }}
-                    className="px-2.5 py-1 rounded-xl bg-slate-900/5 dark:bg-white/10 text-[11px] font-medium"
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium"
                   >
                     Reset Counter
                   </button>
@@ -448,6 +555,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                   onChange={(v) => update({ adBlockEnabled: v })}
                 />
                 <ToggleRow
+                  title="Save Browsing History"
+                  description="Record visited pages locally for cascade://history (Private Windows never save history)."
+                  checked={settings.saveBrowsingHistory}
+                  onChange={(v) => update({ saveBrowsingHistory: v })}
+                />
+                <ToggleRow
                   title="Send Do Not Track (DNT) &amp; Global Privacy Control (Sec-GPC)"
                   description="Signal websites not to sell or share your browsing activity."
                   checked={settings.sendDntHeader}
@@ -455,53 +568,88 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 />
                 <ToggleRow
                   title="HTTPS-Only Mode"
-                  description="Automatically upgrade insecure http:// page navigations to https:// (excluding localhost/LAN)."
+                  description="Automatically upgrade insecure http:// navigations to https:// (excluding localhost/LAN)."
                   checked={settings.httpsOnlyMode}
                   onChange={(v) => update({ httpsOnlyMode: v })}
                 />
                 <ToggleRow
                   title="Block Third-Party Cookies"
-                  description="Strip cookies from cross-site subresource requests to curb cross-site tracking."
+                  description="Strip cookies from cross-site subresource requests."
                   checked={settings.blockThirdPartyCookies}
                   onChange={(v) => update({ blockThirdPartyCookies: v })}
                 />
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-3 text-xs">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  User-Agent Identity
+                  Site Permissions &amp; User-Agent
                 </h2>
-                <select
-                  value={settings.userAgentMode}
-                  onChange={(e) => update({ userAgentMode: e.target.value as UserAgentMode })}
-                  className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
-                >
-                  <option value="default">Default (Cascade / Electron)</option>
-                  <option value="chrome">Standard Google Chrome Compatibility</option>
-                  <option value="custom">Custom User-Agent String</option>
-                </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Website Permission Requests (Mic, Camera, Location)
+                    </label>
+                    <select
+                      value={settings.sitePermissionDefault}
+                      onChange={(e) =>
+                        update({ sitePermissionDefault: e.target.value as SitePermissionPolicy })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    >
+                      <option value="ask">Ask every time (Recommended)</option>
+                      <option value="block">Block all automatically</option>
+                      <option value="allow">Allow automatically</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      User-Agent Identity
+                    </label>
+                    <select
+                      value={settings.userAgentMode}
+                      onChange={(e) => update({ userAgentMode: e.target.value as UserAgentMode })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    >
+                      <option value="default">Default (Cascade / Chromium)</option>
+                      <option value="chrome">Standard Google Chrome Compatibility</option>
+                      <option value="custom">Custom User-Agent String</option>
+                    </select>
+                  </div>
+                </div>
+
                 {settings.userAgentMode === 'custom' && (
                   <input
                     type="text"
                     value={settings.customUserAgent}
                     onChange={(e) => update({ customUserAgent: e.target.value })}
                     placeholder="Mozilla/5.0 ..."
-                    className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none font-mono text-[11px]"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
                   />
                 )}
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-3">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Clear Browsing Data
                 </h2>
                 <div className="flex flex-wrap gap-2 text-xs">
                   <button
                     onClick={() => {
+                      void window.cascade.clearBrowsingData('history')
+                      showNotice('Browsing history cleared')
+                    }}
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
+                  >
+                    <Clock className="w-3.5 h-3.5 text-sky-500" />
+                    <span>Clear History</span>
+                  </button>
+                  <button
+                    onClick={() => {
                       void window.cascade.clearBrowsingData('cache')
                       showNotice('Browser cache cleared')
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 font-medium flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-amber-500" />
                     <span>Clear Cache</span>
@@ -511,7 +659,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       void window.cascade.clearBrowsingData('cookies')
                       showNotice('Cookies & site storage cleared')
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 font-medium flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                     <span>Clear Cookies &amp; Site Data</span>
@@ -519,12 +667,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                   <button
                     onClick={() => {
                       void window.cascade.clearBrowsingData('all')
-                      showNotice('All cache & site data cleared')
+                      showNotice('All history, cache & site data cleared')
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-semibold flex items-center gap-1.5"
+                    className="px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-semibold flex items-center gap-1.5"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Clear All Site Data</span>
+                    <span>Clear Everything</span>
                   </button>
                 </div>
               </section>
@@ -532,10 +680,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
           )}
 
           {activeSection === 'performance' && (
-            <section className="glass-panel rounded-3xl p-5 space-y-4">
+            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-sky-500" />
-                Memory &amp; Tab Suspension
+                Memory, Audio &amp; Tab Suspension
               </h2>
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
@@ -544,14 +692,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                     Auto-Suspend Inactive Tabs
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Frees 100% of background tab renderer RAM after inactivity.
+                    Frees 100% of background tab renderer RAM (pinned tabs stay awake).
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <select
                     value={settings.tabSuspendMinutes}
                     onChange={(e) => update({ tabSuspendMinutes: Number(e.target.value) })}
-                    className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                   >
                     <option value={1}>After 1 minute</option>
                     <option value={3}>After 3 minutes</option>
@@ -567,23 +715,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       void window.cascade.suspendInactiveTabs()
                       showNotice('Inactive tabs suspended')
                     }}
-                    className="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-semibold"
+                    className="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-semibold"
                   >
                     Sleep Now
                   </button>
                 </div>
               </div>
 
-              <div className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+              <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                <ToggleRow
+                  title="Mute Inactive Background Tabs"
+                  description="Automatically mute audio in tabs that are not currently focused."
+                  checked={settings.muteBackgroundTabs}
+                  onChange={(v) => update({ muteBackgroundTabs: v })}
+                />
                 <ToggleRow
                   title="Pre-allocate Disk Space for Multi-Segment Downloads"
-                  description="Reserves full file size upfront on disk to minimize fragmentation during parallel writes."
+                  description="Reserves full file size upfront on disk to minimize fragmentation."
                   checked={settings.preallocateSegments}
                   onChange={(v) => update({ preallocateSegments: v })}
                 />
                 <ToggleRow
                   title="Hardware Acceleration (GPU)"
-                  description="Use GPU compositing for smoother animations (takes effect on next Cascade restart)."
+                  description="Use GPU compositing for smoother animations (takes effect on next restart)."
                   checked={settings.hardwareAcceleration}
                   onChange={(v) => {
                     update({ hardwareAcceleration: v })
@@ -596,41 +750,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
           {activeSection === 'downloads' && (
             <>
-              <section className="glass-panel rounded-3xl p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Download Location &amp; File Handling
+                  Download Location &amp; Save Behavior
                 </h2>
 
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <input
                     readOnly
                     value={settings.folderRules.baseDir}
-                    className="flex-1 min-w-[220px] px-3 py-2 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.05] font-mono text-[11px] text-slate-700 dark:text-slate-200 outline-none"
+                    className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] font-mono text-[11px] outline-none"
                   />
                   <button
                     onClick={() => void handleChooseFolder()}
-                    className="px-3 py-2 rounded-xl bg-sky-500 text-white font-semibold flex items-center gap-1.5"
+                    className="px-3 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold flex items-center gap-1.5"
                   >
                     <FolderOpen className="w-3.5 h-3.5" />
                     <span>Change Folder</span>
                   </button>
                   <button
                     onClick={() => void window.cascade.openFolderPath(settings.folderRules.baseDir)}
-                    className="px-3 py-2 rounded-xl bg-slate-900/5 dark:bg-white/10 font-medium flex items-center gap-1.5"
+                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 font-medium flex items-center gap-1.5"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>Open</span>
                   </button>
                 </div>
 
-                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono bg-slate-900/[0.03] dark:bg-white/[0.03] px-3 py-2 rounded-xl">
-                  Example saved file path: {previewPath}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono bg-slate-100 dark:bg-white/[0.03] px-3 py-2 rounded-lg">
+                  Resolved path preview: {previewPath}
                 </div>
 
-                <div className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+                <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                   <ToggleRow
                     title="Ask Where to Save Each File Before Downloading"
-                    description="Show the system Save As dialog whenever a website initiates a download."
+                    description="Always show a Save As folder/filename dialog before starting any download."
                     checked={settings.askSaveLocation}
                     onChange={(v) => update({ askSaveLocation: v })}
                   />
@@ -649,7 +803,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       onChange={(e) =>
                         update({ duplicatePolicy: e.target.value as DuplicatePolicy })
                       }
-                      className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       <option value="rename">Auto-rename (file (1).zip)</option>
                       <option value="overwrite">Overwrite existing file</option>
@@ -658,14 +812,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 </div>
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-2 divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white pb-1">
                   Chrome-Style Download Popups &amp; Alerts
                 </h2>
 
                 <ToggleRow
                   title="Show Chrome-Style &ldquo;Download Started&rdquo; Popup"
-                  description="Display a sleek floating toast card below the Download Pill whenever any download begins."
+                  description="Display a floating toast card below the Download Pill whenever any download begins."
                   checked={settings.showDownloadStartedPopup}
                   onChange={(v) => update({ showDownloadStartedPopup: v })}
                 />
@@ -677,7 +831,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                         Popup Auto-Dismiss Timer
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Pauses automatically while your cursor hovers over the popup.
+                        Pauses automatically while hovering over the popup.
                       </div>
                     </div>
                     <select
@@ -685,7 +839,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       onChange={(e) =>
                         update({ downloadPopupDurationSec: Number(e.target.value) })
                       }
-                      className="px-3 py-1.5 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       <option value={3}>3 seconds</option>
                       <option value={6}>6 seconds (Default)</option>
@@ -697,7 +851,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 )}
 
                 <ToggleRow
-                  title="Auto-Open Downloads Studio Tab on Start"
+                  title="Auto-Open Downloads Tab on Start"
                   description="Automatically switch to cascade://downloads whenever a new download begins."
                   checked={settings.autoOpenDownloadsTab}
                   onChange={(v) => update({ autoOpenDownloadsTab: v })}
@@ -710,14 +864,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 />
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-3">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                       Smart Auto-Sorting Subfolders
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Automatically sort incoming files into category subfolders.
+                      Automatically organize files into category folders.
                     </p>
                   </div>
                   <button
@@ -729,10 +883,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                         }
                       })
                     }
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold ${
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
                       settings.folderRules.enabled
                         ? 'bg-sky-500 text-white'
-                        : 'bg-slate-900/10 dark:bg-white/10 text-slate-500'
+                        : 'bg-slate-200 dark:bg-white/10 text-slate-500'
                     }`}
                   >
                     {settings.folderRules.enabled ? 'Auto-Sort ON' : 'Auto-Sort OFF'}
@@ -744,7 +898,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                     {CATEGORY_LABELS.map(({ key, label }) => (
                       <div
                         key={key}
-                        className="flex items-center justify-between gap-2 bg-slate-900/[0.03] dark:bg-white/[0.04] rounded-xl px-3 py-2"
+                        className="flex items-center justify-between gap-2 bg-slate-50 dark:bg-white/[0.04] rounded-lg px-3 py-2"
                       >
                         <span className="text-slate-600 dark:text-slate-300 font-medium">{label}</span>
                         <input
@@ -761,7 +915,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                               }
                             })
                           }
-                          className="w-32 px-2 py-1 rounded-lg bg-white/80 dark:bg-slate-900/70 text-right font-mono text-[11px] outline-none ring-1 ring-slate-900/10 dark:ring-white/10"
+                          className="w-32 px-2 py-1 rounded border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900/70 text-right font-mono text-[11px] outline-none"
                         />
                       </div>
                     ))}
@@ -774,7 +928,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                           }
                         })
                       }
-                      className="sm:col-span-2 py-1.5 rounded-xl bg-slate-900/5 dark:bg-white/5 text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                      className="sm:col-span-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-slate-300"
                     >
                       Reset Subfolder Names to Defaults
                     </button>
@@ -786,10 +940,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
           {activeSection === 'engine' && (
             <>
-              <section className="glass-panel rounded-3xl p-5 space-y-4 text-xs">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Bandwidth Throttling
+                    Bandwidth Throttling &amp; Focus Mode
                   </h2>
                   <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
                     Global: {settings.globalSpeedLimitBps ? formatSpeed(settings.globalSpeedLimitBps) : 'Unlimited'}
@@ -818,10 +972,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       <button
                         key={preset.label}
                         onClick={() => void window.cascade.setGlobalSpeedLimit(preset.bps)}
-                        className={`px-2.5 py-1 rounded-xl font-medium ${
+                        className={`px-2.5 py-1 rounded-lg font-medium ${
                           settings.globalSpeedLimitBps === preset.bps
                             ? 'bg-sky-500 text-white'
-                            : 'bg-slate-900/5 dark:bg-white/5 text-slate-600 dark:text-slate-300'
+                            : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {preset.label}
@@ -841,7 +995,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                         const v = Number(e.target.value)
                         update({ defaultFileSpeedLimitBps: v > 0 ? v : null })
                       }}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       <option value={0}>Unlimited (Default)</option>
                       <option value={250 * 1024}>250 KB/s</option>
@@ -854,23 +1008,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Default Post-Completion Action
+                      Focus / Call Mode Cap Speed
                     </label>
                     <select
-                      value={settings.defaultPostAction}
-                      onChange={(e) => update({ defaultPostAction: e.target.value as PostAction })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      value={settings.focusModeLimitBps}
+                      onChange={(e) => update({ focusModeLimitBps: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
-                      <option value="notify">Desktop Notification</option>
-                      <option value="open">Open File Automatically</option>
-                      <option value="show_in_folder">Reveal in Folder</option>
-                      <option value="none">Do Nothing</option>
+                      <option value={250 * 1024}>250 KB/s</option>
+                      <option value={500 * 1024}>500 KB/s</option>
+                      <option value={1024 * 1024}>1 MB/s</option>
+                      <option value={2 * 1024 * 1024}>2 MB/s</option>
                     </select>
                   </div>
                 </div>
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-4 text-xs">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
+                <ToggleRow
+                  title="Scheduled Quiet Hours Bandwidth Cap"
+                  description="Automatically cap total download speed during work/gaming hours, then unlock afterward."
+                  checked={settings.quietHoursEnabled}
+                  onChange={(v) => update({ quietHoursEnabled: v })}
+                />
+                {settings.quietHoursEnabled && (
+                  <div className="grid grid-cols-3 gap-3 pt-1">
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        Start Time
+                      </label>
+                      <input
+                        type="time"
+                        value={settings.quietHoursStart}
+                        onChange={(e) => update({ quietHoursStart: e.target.value })}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        End Time
+                      </label>
+                      <input
+                        type="time"
+                        value={settings.quietHoursEnd}
+                        onChange={(e) => update({ quietHoursEnd: e.target.value })}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-medium text-slate-600 dark:text-slate-300 mb-1">
+                        Speed Cap
+                      </label>
+                      <select
+                        value={settings.quietHoursLimitBps}
+                        onChange={(e) => update({ quietHoursLimitBps: Number(e.target.value) })}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                      >
+                        <option value={250 * 1024}>250 KB/s</option>
+                        <option value={500 * 1024}>500 KB/s</option>
+                        <option value={1024 * 1024}>1 MB/s</option>
+                        <option value={5 * 1024 * 1024}>5 MB/s</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Concurrency, Retries &amp; Verification
                 </h2>
@@ -878,14 +1082,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Max Concurrent Downloads
+                      Max Concurrent
                     </label>
                     <select
                       value={settings.maxConcurrentDownloads}
                       onChange={(e) =>
                         update({ maxConcurrentDownloads: Number(e.target.value) })
                       }
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
                         <option key={n} value={n}>
@@ -897,12 +1101,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Default Segment Threads
+                      Default Connections
                     </label>
                     <select
                       value={settings.defaultSegments}
                       onChange={(e) => update({ defaultSegments: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
                       <option value={1}>1 stream</option>
                       <option value={2}>2 segments</option>
@@ -914,65 +1118,96 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
 
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Connection Timeout
+                      Max Redirects
                     </label>
                     <select
-                      value={settings.requestTimeoutSec}
-                      onChange={(e) => update({ requestTimeoutSec: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      value={settings.maxRedirects}
+                      onChange={(e) => update({ maxRedirects: Number(e.target.value) })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
-                      <option value={15}>15 seconds</option>
-                      <option value={30}>30 seconds</option>
-                      <option value={60}>60 seconds</option>
-                      <option value={120}>120 seconds</option>
+                      <option value={5}>5 redirects</option>
+                      <option value={10}>10 redirects (Default)</option>
+                      <option value={20}>20 redirects</option>
                     </select>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Auto-Retry Failed Downloads
+                      Timeout
                     </label>
                     <select
-                      value={settings.autoRetryCount}
-                      onChange={(e) => update({ autoRetryCount: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      value={settings.requestTimeoutSec}
+                      onChange={(e) => update({ requestTimeoutSec: Number(e.target.value) })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
-                      <option value={0}>Disabled</option>
-                      <option value={1}>1 retry</option>
-                      <option value={2}>2 retries</option>
-                      <option value={3}>3 retries</option>
-                      <option value={5}>5 retries</option>
+                      <option value={15}>15s</option>
+                      <option value={30}>30s</option>
+                      <option value={60}>60s</option>
+                      <option value={120}>120s</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                      Retry Backoff Delay
+                      Auto-Retries
+                    </label>
+                    <select
+                      value={settings.autoRetryCount}
+                      onChange={(e) => update({ autoRetryCount: Number(e.target.value) })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    >
+                      <option value={0}>0</option>
+                      <option value={1}>1</option>
+                      <option value={2}>2</option>
+                      <option value={3}>3</option>
+                      <option value={5}>5</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Retry Delay
                     </label>
                     <select
                       value={settings.autoRetryDelaySec}
                       onChange={(e) => update({ autoRetryDelaySec: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                     >
-                      <option value={2}>2 seconds</option>
-                      <option value={5}>5 seconds</option>
-                      <option value={10}>10 seconds</option>
-                      <option value={30}>30 seconds</option>
+                      <option value={2}>2s</option>
+                      <option value={5}>5s</option>
+                      <option value={10}>10s</option>
+                      <option value={30}>30s</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      When Done
+                    </label>
+                    <select
+                      value={settings.defaultPostAction}
+                      onChange={(e) => update({ defaultPostAction: e.target.value as PostAction })}
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    >
+                      <option value="notify">Notify</option>
+                      <option value="open">Open File</option>
+                      <option value="show_in_folder">Show Folder</option>
+                      <option value="none">None</option>
                     </select>
                   </div>
                 </div>
 
                 <ToggleRow
-                  title="Auto-Compute SHA-256 &amp; MD5 Checksum on Completion"
-                  description="Automatically generate hashes for every finished file so you can inspect or verify instantly."
+                  title="Auto-Compute SHA-256, MD5, SHA-1 &amp; SHA-512 on Completion"
+                  description="Automatically generate integrity hashes for every finished file."
                   checked={settings.autoVerifyChecksum}
                   onChange={(v) => update({ autoVerifyChecksum: v })}
                 />
               </section>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-3 text-xs">
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Network Proxy
                 </h2>
@@ -980,7 +1215,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                   <select
                     value={settings.proxyMode}
                     onChange={(e) => update({ proxyMode: e.target.value as ProxyMode })}
-                    className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
                   >
                     <option value="system">Use System Proxy (Default)</option>
                     <option value="direct">Direct Connection (No Proxy)</option>
@@ -993,7 +1228,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                       value={settings.proxyServer}
                       onChange={(e) => update({ proxyServer: e.target.value })}
                       placeholder="socks5://127.0.0.1:1080 or http://127.0.0.1:8080"
-                      className="w-full px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 ring-1 ring-slate-900/10 dark:ring-white/10 outline-none font-mono text-[11px]"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
                     />
                   )}
                 </div>
@@ -1001,95 +1236,110 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
             </>
           )}
 
+          {activeSection === 'shortcuts' && (
+            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-sky-500" />
+                Complete Keyboard Shortcuts
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {[
+                  ['Open Downloads', 'Ctrl / Cmd + J'],
+                  ['Open History', 'Ctrl / Cmd + H'],
+                  ['Open Bookmarks Manager', 'Ctrl / Cmd + Shift + O'],
+                  ['New Tab', 'Ctrl / Cmd + T'],
+                  ['Reopen Closed Tab', 'Ctrl / Cmd + Shift + T'],
+                  ['New Private Window', 'Ctrl / Cmd + Shift + N'],
+                  ['Close Active Tab', 'Ctrl / Cmd + W'],
+                  ['Focus Address / Search Bar', 'Ctrl / Cmd + L'],
+                  ['Find in Page', 'Ctrl / Cmd + F'],
+                  ['Print Page', 'Ctrl / Cmd + P'],
+                  ['Reload Page', 'Ctrl / Cmd + R / F5'],
+                  ['Toggle Bookmarks Bar', 'Ctrl / Cmd + Shift + B'],
+                  ['Zoom In / Out / Reset', 'Ctrl/Cmd + +, -, 0'],
+                  ['Developer Tools', 'F12 / Ctrl+Shift+I'],
+                  ['Back / Forward', 'Alt + Left / Right']
+                ].map(([action, keys]) => (
+                  <div
+                    key={action}
+                    className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-50 dark:bg-white/[0.04]"
+                  >
+                    <span className="text-slate-700 dark:text-slate-200">{action}</span>
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-slate-200/70 dark:bg-white/10">
+                      {keys}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {activeSection === 'about' && (
-            <>
-              <section className="glass-panel rounded-3xl p-5 space-y-3 text-xs">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Keyboard className="w-4 h-4 text-sky-500" />
-                  Keyboard Shortcuts
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {[
-                    ['Open Downloads Studio', 'Ctrl / Cmd + J'],
-                    ['New Tab', 'Ctrl / Cmd + T'],
-                    ['Close Active Tab', 'Ctrl / Cmd + W'],
-                    ['Focus Address / Search Bar', 'Ctrl / Cmd + L'],
-                    ['Reload Page', 'Ctrl / Cmd + R / F5'],
-                    ['Toggle Bookmarks Bar', 'Ctrl / Cmd + Shift + B'],
-                    ['Back / Forward', 'Alt + Left / Right']
-                  ].map(([action, keys]) => (
-                    <div
-                      key={action}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]"
-                    >
-                      <span className="text-slate-700 dark:text-slate-200">{action}</span>
-                      <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-900/10 dark:bg-white/10">
-                        {keys}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </section>
+            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                Backup, Export &amp; Runtime Info
+              </h2>
 
-              <section className="glass-panel rounded-3xl p-5 space-y-4 text-xs">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Backup, Reset &amp; Runtime Info
-                </h2>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
-                  <div className="p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]">
-                    <div className="text-slate-400">Cascade</div>
-                    <div className="font-semibold">v{browser.versions.app}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]">
-                    <div className="text-slate-400">Electron</div>
-                    <div className="font-semibold">{browser.versions.electron}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]">
-                    <div className="text-slate-400">Chromium</div>
-                    <div className="font-semibold">{browser.versions.chrome}</div>
-                  </div>
-                  <div className="p-2.5 rounded-xl bg-slate-900/[0.03] dark:bg-white/[0.04]">
-                    <div className="text-slate-400">Node.js</div>
-                    <div className="font-semibold">{browser.versions.node}</div>
-                  </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04]">
+                  <div className="text-slate-400">Cascade</div>
+                  <div className="font-semibold">v{browser.versions.app}</div>
                 </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => void handleExportSettings()}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 font-medium flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5 text-sky-500" />
-                    <span>Export Settings JSON</span>
-                  </button>
-                  <button
-                    onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/10 hover:bg-slate-900/10 font-medium flex items-center gap-1.5"
-                  >
-                    <Upload className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>Import Settings JSON</span>
-                  </button>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/json"
-                    onChange={(e) => void handleImportSettings(e)}
-                    className="hidden"
-                  />
-                  <button
-                    onClick={() => {
-                      void window.cascade.resetSettings()
-                      showNotice('All settings restored to defaults')
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-semibold flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset All Settings</span>
-                  </button>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04]">
+                  <div className="text-slate-400">Electron</div>
+                  <div className="font-semibold">{browser.versions.electron}</div>
                 </div>
-              </section>
-            </>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04]">
+                  <div className="text-slate-400">Chromium</div>
+                  <div className="font-semibold">{browser.versions.chrome}</div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04]">
+                  <div className="text-slate-400">Node.js</div>
+                  <div className="font-semibold">{browser.versions.node}</div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => void handleExportBookmarks()}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
+                >
+                  <Bookmark className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Export Bookmarks HTML</span>
+                </button>
+                <button
+                  onClick={() => void handleExportSettings()}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 text-sky-500" />
+                  <span>Export Settings JSON</span>
+                </button>
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 font-medium flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>Import Settings JSON</span>
+                </button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={(e) => void handleImportSettings(e)}
+                  className="hidden"
+                />
+                <button
+                  onClick={() => {
+                    void window.cascade.resetSettings()
+                    showNotice('All settings restored to defaults')
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-600 dark:text-rose-300 font-semibold flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset All Settings</span>
+                </button>
+              </div>
+            </section>
           )}
         </div>
       </div>

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { categorizeFile, formatBytes, formatEta, normalizeUrlInput } from '../src/shared/format'
+import {
+  categorizeFile,
+  extractUrlsFromText,
+  formatBytes,
+  formatEta,
+  formatRelativeDay,
+  isWithinQuietHours,
+  normalizeUrlInput
+} from '../src/shared/format'
 import { isTrackerOrAdUrl } from '../src/main/adblocker'
 
 describe('Cascade shared format & utilities', () => {
@@ -26,6 +34,30 @@ describe('Cascade shared format & utilities', () => {
     expect(normalizeUrlInput('electron browser', 'custom', 'https://kagi.com/search?q=%s')).toBe(
       'https://kagi.com/search?q=electron%20browser'
     )
+  })
+
+  it('extracts unique HTTP/HTTPS URLs for batch import', () => {
+    const raw = `
+      Download https://example.com/a.zip, and https://example.com/b.tar.gz.
+      Duplicate https://example.com/a.zip ignored; ftp://ignore.me/x
+    `
+    expect(extractUrlsFromText(raw)).toEqual([
+      'https://example.com/a.zip',
+      'https://example.com/b.tar.gz'
+    ])
+  })
+
+  it('evaluates quiet hours windows and relative day labels accurately', () => {
+    const noon = new Date(2026, 11, 13, 12, 0)
+    const midnight = new Date(2026, 11, 13, 0, 30)
+    expect(isWithinQuietHours('09:00', '18:00', noon)).toBe(true)
+    expect(isWithinQuietHours('09:00', '18:00', midnight)).toBe(false)
+    expect(isWithinQuietHours('22:00', '06:00', midnight)).toBe(true)
+
+    const nowMs = new Date(2026, 11, 13, 15, 0).getTime()
+    expect(formatRelativeDay(nowMs - 3600_000, nowMs)).toBe('Today')
+    expect(formatRelativeDay(nowMs - 24 * 3600_000, nowMs)).toBe('Yesterday')
+    expect(formatRelativeDay(nowMs - 4 * 24 * 3600_000, nowMs)).toBe('Older')
   })
 
   it('formats sizes and ETAs accurately', () => {

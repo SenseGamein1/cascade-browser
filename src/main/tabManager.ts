@@ -1,12 +1,16 @@
 import crypto from 'node:crypto'
-import { BrowserWindow, WebContentsView } from 'electron'
+import { BrowserWindow, clipboard, Menu, WebContentsView } from 'electron'
 import { INTERNAL_URLS, isInternalUrl, normalizeUrlInput } from '../shared/format'
-import type { BrowserSettings, TabInfo } from '../shared/types'
+import type { BrowserSettings, FindResult, TabInfo } from '../shared/types'
 
 export interface TabManagerHooks {
   onTabsChanged: () => void
   onShortcut: (action: string) => void
+  onFindResult: (result: FindResult) => void
+  onRecordVisit: (url: string, title: string, favicon?: string) => void
+  onDownloadUrl: (url: string, referrer?: string) => void
   getSettings: () => BrowserSettings
+  partition?: string
 }
 
 const CHROME_UA =
@@ -16,10 +20,11 @@ export class TabManager {
   private readonly win: BrowserWindow
   private readonly hooks: TabManagerHooks
   private tabs: TabInfo[] = []
+  private closedTabs: Array<{ url: string; title: string }> = []
   private activeTabId = ''
   private readonly views = new Map<string, WebContentsView>()
   private inset = { top: 88, right: 0, hideWebView: false }
-  private suspendTimer: NodeJS.Timeout | null = null
+  private suspendTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(win: BrowserWindow, hooks: TabManagerHooks) {
     this.win = win
@@ -70,6 +75,10 @@ export class TabManager {
     return this.activeTabId
   }
 
+  canReopenClosed(): boolean {
+    return this.closedTabs.length > 0
+  }
+
   setOverlayInset(patch: { top?: number; right?: number; hideWebView?: boolean }): void {
     this.inset = {
       top: patch.top ?? this.inset.top,
@@ -80,15 +89,14 @@ export class TabManager {
   }
 
   createTab(rawUrl: string = INTERNAL_URLS.NEWTAB, activate = true): string {
-    if (rawUrl === INTERNAL_URLS.DOWNLOADS) {
-      const existing = this.tabs.find((t) => t.url === INTERNAL_URLS.DOWNLOADS)
-      if (existing) {
-        this.activateTab(existing.id)
-        return existing.id
-      }
-    }
-    if (rawUrl === INTERNAL_URLS.SETTINGS) {
-      const existing = this.tabs.find((t) => t.url === INTERNAL_URLS.SETTINGS)
+    const internalSingles = [
+      INTERNAL_URLS.DOWNLOADS,
+      INTERNAL_URLS.SETTINGS,
+      INTERNAL_URLS.HISTORY,
+      INTERNAL_URLS.BOOKMARKS
+    ]
+    if (internalSingles.includes(rawUrl as (typeof internalSingles)[number])) {
+      const existing = this.tabs.find((t) => t.url === rawUrl)
       if (existing) {
         this.activateTab(existing.id)
         return existing.id
@@ -109,6 +117,10 @@ export class TabManager {
       canGoBack: false,
       canGoForward: false,
       suspended: false,
+      pinned: false,
+      muted: false,
+      audible: false,
+      zoomFactor: Math.max(0.5, Math.min(2.0, (settings.defaultZoomPercent || 100) / 100)),
       lastActiveAt: Date.now()
     }
 
@@ -133,6 +145,15 @@ export class TabManager {
     this.activeTabId = tabId
     tab.lastActiveAt = Date.now()
 
+    if (this.hooks.getSettings().muteBackgroundTabs) {
+      for (const t of this.tabs) {
+        const view = this.views.get(t.id)
+        if (view) {
+          view.webContents.setAudioMuted(t.muted || t.id !== tabId)
+        }
+      }
+    }
+
     if (!isInternalUrl(tab.url)) {
       if (tab.suspended || !this.views.has(tab.id)) {
         tab.suspended = false
@@ -149,6 +170,12 @@ export class TabManager {
     const idx = this.tabs.findIndex((t) => t.id === tabId)
     if (idx === -1) return
 
+    const closed = this.tabs[idx]
+    if (closed.url && closed.url !== INTERNAL_URLS.NEWTAB) {
+      this.closedTabs.push({ url: closed.url, title: closed.title })
+      if (this.closedTabs.length > 25) this.closedTabs.shift()
+    }
+
     this.destroyView(tabId)
     this.tabs.splice(idx, 1)
 
@@ -163,6 +190,121 @@ export class TabManager {
     } else {
       this.hooks.onTabsChanged()
     }
+  }
+
+  reopenClosedTab(): void {
+    const last = this.closedTabs.pop()
+    if (!last) return
+    this.createTab(last.url, true)
+  }
+
+  pinTab(tabId: string): void {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    tab.pinned = !tab.pinned
+    // Keep pinned tabs grouped cleanly at the left
+    const pinned = this.tabs.filter((t) => t.pinned)
+    const unpinned = this.tabs.filter((t) => !t.pinned)
+    this.tabs = [...pinned, ...unpinned]
+    this.hooks.onTabsChanged()
+  }
+
+  muteTab(tabId: string): void {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    tab.muted = !tab.muted
+    const view = this.views.get(tabId)
+    view?.webContents.setAudioMuted(tab.muted)
+    this.hooks.onTabsChanged()
+  }
+
+  duplicateTab(tabId: string): void {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    this.createTab(tab.url, true)
+  }
+
+  closeOtherTabs(tabId: string): void {
+    const keep = this.tabs.find((t) => t.id === tabId)
+    if (!keep) return
+    for (const tab of [...this.tabs]) {
+      if (tab.id !== tabId && !tab.pinned) {
+        this.destroyView(tab.id)
+      }
+    }
+    this.tabs = this.tabs.filter((t) => t.id === tabId || t.pinned)
+    this.activateTab(tabId)
+  }
+
+  setTabZoom(tabId: string, zoomFactor: number): void {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    const clamped = Math.max(0.5, Math.min(2.0, Number(zoomFactor.toFixed(2))))
+    tab.zoomFactor = clamped
+    const view = this.views.get(tabId)
+    view?.webContents.setZoomFactor(clamped)
+    this.hooks.onTabsChanged()
+  }
+
+  findInPage(tabId: string, text: string, opts?: { forward?: boolean; findNext?: boolean }): void {
+    const view = this.views.get(tabId)
+    if (!view || !text.trim()) return
+    view.webContents.findInPage(text, {
+      forward: opts?.forward ?? true,
+      findNext: opts?.findNext ?? false
+    })
+  }
+
+  stopFindInPage(tabId: string): void {
+    const view = this.views.get(tabId)
+    view?.webContents.stopFindInPage('clearSelection')
+  }
+
+  printPage(tabId: string): void {
+    const view = this.views.get(tabId)
+    view?.webContents.print()
+  }
+
+  openDevTools(tabId: string): void {
+    const view = this.views.get(tabId)
+    if (view) {
+      view.webContents.openDevTools({ mode: 'detach' })
+    } else {
+      this.win.webContents.openDevTools({ mode: 'detach' })
+    }
+  }
+
+  showTabContextMenu(tabId: string): void {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    const menu = Menu.buildFromTemplate([
+      { label: 'New Tab', click: () => this.createTab(INTERNAL_URLS.NEWTAB, true) },
+      { type: 'separator' },
+      { label: 'Reload', enabled: !isInternalUrl(tab.url), click: () => this.reloadTab(tabId) },
+      { label: 'Duplicate Tab', click: () => this.duplicateTab(tabId) },
+      { label: tab.pinned ? 'Unpin Tab' : 'Pin Tab', click: () => this.pinTab(tabId) },
+      {
+        label: tab.muted ? 'Unmute Site' : 'Mute Site',
+        enabled: !isInternalUrl(tab.url),
+        click: () => this.muteTab(tabId)
+      },
+      {
+        label: 'Suspend Tab (Save RAM)',
+        enabled: !isInternalUrl(tab.url) && !tab.suspended,
+        click: () => this.suspendTab(tabId)
+      },
+      { type: 'separator' },
+      { label: 'Copy Page URL', click: () => clipboard.writeText(tab.url) },
+      { type: 'separator' },
+      { label: 'Close Tab', click: () => this.closeTab(tabId) },
+      { label: 'Close Other Tabs', click: () => this.closeOtherTabs(tabId) },
+      {
+        label: 'Reopen Closed Tab',
+        enabled: this.closedTabs.length > 0,
+        click: () => this.reopenClosedTab()
+      }
+    ])
+    menu.popup({ window: this.win })
   }
 
   navigateTab(tabId: string, urlOrQuery: string): void {
@@ -232,10 +374,11 @@ export class TabManager {
 
   suspendTab(tabId: string): void {
     const tab = this.tabs.find((t) => t.id === tabId)
-    if (!tab || isInternalUrl(tab.url)) return
+    if (!tab || isInternalUrl(tab.url) || tab.pinned) return
     this.destroyView(tabId)
     tab.suspended = true
     tab.isLoading = false
+    tab.audible = false
     if (tabId === this.activeTabId) {
       const other = this.tabs.find((t) => t.id !== tabId)
       if (other) {
@@ -249,10 +392,11 @@ export class TabManager {
   suspendInactiveTabs(): void {
     let changed = false
     for (const tab of this.tabs) {
-      if (tab.id !== this.activeTabId && !tab.suspended && !isInternalUrl(tab.url)) {
+      if (tab.id !== this.activeTabId && !tab.suspended && !tab.pinned && !isInternalUrl(tab.url)) {
         this.destroyView(tab.id)
         tab.suspended = true
         tab.isLoading = false
+        tab.audible = false
         changed = true
       }
     }
@@ -273,12 +417,14 @@ export class TabManager {
       if (
         tab.id !== this.activeTabId &&
         !tab.suspended &&
+        !tab.pinned &&
         !isInternalUrl(tab.url) &&
         now - tab.lastActiveAt >= thresholdMs
       ) {
         this.destroyView(tab.id)
         tab.suspended = true
         tab.isLoading = false
+        tab.audible = false
         changed = true
       }
     }
@@ -298,7 +444,8 @@ export class TabManager {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        spellcheck: settings.spellcheckEnabled
+        spellcheck: settings.spellcheckEnabled,
+        partition: this.hooks.partition
       }
     })
 
@@ -311,10 +458,94 @@ export class TabManager {
     } else if (settings.userAgentMode === 'custom' && settings.customUserAgent.trim()) {
       wc.setUserAgent(settings.customUserAgent.trim())
     }
+    wc.setZoomFactor(tab.zoomFactor || 1)
+    wc.setAudioMuted(tab.muted || (settings.muteBackgroundTabs && tab.id !== this.activeTabId))
 
     wc.setWindowOpenHandler(({ url }) => {
       this.createTab(url, true)
       return { action: 'deny' }
+    })
+
+    wc.on('found-in-page', (_ev, result) => {
+      this.hooks.onFindResult({
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+        requestId: result.requestId
+      })
+    })
+
+    wc.on('media-started-playing', () => {
+      tab.audible = true
+      this.hooks.onTabsChanged()
+    })
+
+    wc.on('media-paused', () => {
+      tab.audible = false
+      this.hooks.onTabsChanged()
+    })
+
+    wc.on('context-menu', (_ev, params) => {
+      const template: Electron.MenuItemConstructorOptions[] = []
+      if (params.linkURL) {
+        template.push(
+          { label: 'Open Link in New Tab', click: () => this.createTab(params.linkURL, true) },
+          {
+            label: 'Download Link with Cascade',
+            click: () => this.hooks.onDownloadUrl(params.linkURL, tab.url)
+          },
+          { label: 'Copy Link Address', click: () => clipboard.writeText(params.linkURL) },
+          { type: 'separator' }
+        )
+      }
+      if (params.hasImageContents && params.srcURL) {
+        template.push(
+          {
+            label: 'Save Image with Cascade',
+            click: () => this.hooks.onDownloadUrl(params.srcURL, tab.url)
+          },
+          { label: 'Copy Image Address', click: () => clipboard.writeText(params.srcURL) },
+          { type: 'separator' }
+        )
+      }
+      if (params.selectionText.trim()) {
+        const sel = params.selectionText.trim()
+        template.push(
+          { label: 'Copy', role: 'copy' },
+          {
+            label: `Search for "${sel.slice(0, 28)}${sel.length > 28 ? '...' : ''}"`,
+            click: () => this.createTab(sel, true)
+          },
+          { type: 'separator' }
+        )
+      }
+      if (params.isEditable) {
+        template.push(
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { type: 'separator' }
+        )
+      }
+      template.push(
+        {
+          label: 'Back',
+          enabled: wc.navigationHistory.canGoBack(),
+          click: () => this.goBack(tab.id)
+        },
+        {
+          label: 'Forward',
+          enabled: wc.navigationHistory.canGoForward(),
+          click: () => this.goForward(tab.id)
+        },
+        { label: 'Reload', click: () => this.reloadTab(tab.id) },
+        { type: 'separator' },
+        { label: 'Print...', click: () => wc.print() },
+        {
+          label: 'Inspect Element',
+          click: () => wc.inspectElement(params.x, params.y)
+        }
+      )
+      Menu.buildFromTemplate(template).popup({ window: this.win })
     })
 
     wc.on('before-input-event', (event, input) => {
@@ -322,9 +553,36 @@ export class TabManager {
       const mod = process.platform === 'darwin' ? input.meta : input.control
       const key = input.key.toLowerCase()
 
-      if (mod && key === 'j') {
+      if (mod && input.shift && key === 't') {
+        event.preventDefault()
+        this.reopenClosedTab()
+      } else if (mod && input.shift && key === 'n') {
+        event.preventDefault()
+        this.hooks.onShortcut('new-private-window')
+      } else if (mod && input.shift && key === 'o') {
+        event.preventDefault()
+        this.hooks.onShortcut('bookmarks')
+      } else if (mod && input.shift && key === 'b') {
+        event.preventDefault()
+        this.hooks.onShortcut('toggle-bookmarks')
+      } else if (mod && input.shift && key === 'i') {
+        event.preventDefault()
+        this.openDevTools(tab.id)
+      } else if (input.key === 'F12') {
+        event.preventDefault()
+        this.openDevTools(tab.id)
+      } else if (mod && key === 'j') {
         event.preventDefault()
         this.hooks.onShortcut('downloads')
+      } else if (mod && key === 'h') {
+        event.preventDefault()
+        this.hooks.onShortcut('history')
+      } else if (mod && key === 'f') {
+        event.preventDefault()
+        this.hooks.onShortcut('find-in-page')
+      } else if (mod && key === 'p') {
+        event.preventDefault()
+        this.printPage(tab.id)
       } else if (mod && key === 't') {
         event.preventDefault()
         this.hooks.onShortcut('new-tab')
@@ -337,9 +595,15 @@ export class TabManager {
       } else if ((mod && key === 'r') || input.key === 'F5') {
         event.preventDefault()
         this.reloadTab(tab.id)
-      } else if (mod && input.shift && key === 'b') {
+      } else if (mod && (key === '=' || key === '+')) {
         event.preventDefault()
-        this.hooks.onShortcut('toggle-bookmarks')
+        this.setTabZoom(tab.id, tab.zoomFactor + 0.1)
+      } else if (mod && key === '-') {
+        event.preventDefault()
+        this.setTabZoom(tab.id, tab.zoomFactor - 0.1)
+      } else if (mod && key === '0') {
+        event.preventDefault()
+        this.setTabZoom(tab.id, 1)
       } else if (input.alt && input.key === 'ArrowLeft') {
         event.preventDefault()
         this.goBack(tab.id)
@@ -364,11 +628,13 @@ export class TabManager {
     wc.on('did-stop-loading', () => {
       tab.isLoading = false
       syncNavState()
+      this.hooks.onRecordVisit(tab.url, tab.title, tab.favicon)
     })
 
     wc.on('page-title-updated', (_ev, title) => {
       tab.title = title || tab.url
       this.hooks.onTabsChanged()
+      this.hooks.onRecordVisit(tab.url, tab.title, tab.favicon)
     })
 
     wc.on('page-favicon-updated', (_ev, favicons) => {
@@ -421,8 +687,10 @@ export class TabManager {
   }
 
   private defaultTitleForUrl(url: string): string {
-    if (url === INTERNAL_URLS.DOWNLOADS) return 'Downloads Studio'
+    if (url === INTERNAL_URLS.DOWNLOADS) return 'Downloads'
     if (url === INTERNAL_URLS.SETTINGS) return 'Settings'
+    if (url === INTERNAL_URLS.HISTORY) return 'History'
+    if (url === INTERNAL_URLS.BOOKMARKS) return 'Bookmarks'
     if (url === INTERNAL_URLS.NEWTAB) return 'New Tab'
     return url
   }

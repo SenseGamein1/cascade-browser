@@ -3,7 +3,9 @@ import type { FileCategory, SearchEngine } from './types'
 export const INTERNAL_URLS = {
   NEWTAB: 'cascade://newtab',
   DOWNLOADS: 'cascade://downloads',
-  SETTINGS: 'cascade://settings'
+  SETTINGS: 'cascade://settings',
+  HISTORY: 'cascade://history',
+  BOOKMARKS: 'cascade://bookmarks'
 } as const
 
 export function isInternalUrl(url: string): boolean {
@@ -41,6 +43,53 @@ export function formatEta(seconds: number | null): string {
 export function formatCountdown(targetMs: number, nowMs: number = Date.now()): string {
   const diffSec = Math.max(0, Math.ceil((targetMs - nowMs) / 1000))
   return formatEta(diffSec)
+}
+
+export function formatRelativeDay(timestamp: number, nowMs: number = Date.now()): 'Today' | 'Yesterday' | 'Older' {
+  const target = new Date(timestamp)
+  const now = new Date(nowMs)
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const startYesterday = startToday - 86_400_000
+  if (target.getTime() >= startToday) return 'Today'
+  if (target.getTime() >= startYesterday) return 'Yesterday'
+  return 'Older'
+}
+
+export function extractUrlsFromText(text: string): string[] {
+  const matches = text.match(/https?:\/\/[^\s"'<>]+/gi) ?? []
+  const seen = new Set<string>()
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;]+$/, '')
+    try {
+      const parsed = new URL(cleaned)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        seen.add(parsed.toString())
+      }
+    } catch {
+      // ignore malformed URL
+    }
+  }
+  return Array.from(seen)
+}
+
+export function isWithinQuietHours(startHHMM: string, endHHMM: string, now: Date = new Date()): boolean {
+  const parse = (s: string): number | null => {
+    const m = s.match(/^(\d{1,2}):(\d{2})$/)
+    if (!m) return null
+    const h = Number(m[1])
+    const min = Number(m[2])
+    if (h < 0 || h > 23 || min < 0 || min > 59) return null
+    return h * 60 + min
+  }
+  const start = parse(startHHMM)
+  const end = parse(endHHMM)
+  if (start === null || end === null || start === end) return false
+  const cur = now.getHours() * 60 + now.getMinutes()
+  if (start < end) {
+    return cur >= start && cur < end
+  }
+  // Overnight window e.g. 22:00 -> 06:00
+  return cur >= start || cur < end
 }
 
 export function normalizeUrlInput(

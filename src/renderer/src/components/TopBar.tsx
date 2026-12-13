@@ -4,13 +4,17 @@ import {
   ArrowRight,
   Bookmark,
   Download,
+  EyeOff,
   Globe,
+  History,
   Home,
   Lock,
   Minus,
   Moon,
   Plus,
+  Printer,
   RotateCw,
+  Search,
   Settings,
   Shield,
   ShieldOff,
@@ -18,6 +22,8 @@ import {
   Star,
   Sun,
   Monitor,
+  Volume2,
+  VolumeX,
   X,
   Zap,
   MoonStar
@@ -31,6 +37,7 @@ interface TopBarProps {
   downloads: DownloadEngineSnapshot
   miniHudOpen: boolean
   onToggleMiniHud: () => void
+  onToggleFind: () => void
   focusOmniboxTick: number
   downloadPulse: boolean
 }
@@ -48,6 +55,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   downloads,
   miniHudOpen,
   onToggleMiniHud,
+  onToggleFind,
   focusOmniboxTick,
   downloadPulse
 }) => {
@@ -98,12 +106,20 @@ export const TopBar: React.FC<TopBarProps> = ({
   const activeDownloads = downloads.activeCount
   const hasActive = activeDownloads > 0
   const pillGradient = ACCENT_PILL_GRADIENT[browser.settings.accentTheme] ?? ACCENT_PILL_GRADIENT.sapphire
+  const zoomPercent = activeTab ? Math.round((activeTab.zoomFactor || 1) * 100) : 100
 
   return (
     <header className="glass-panel border-t-0 border-x-0 select-none z-20 relative">
       {/* Row 1: Tab Strip & Window Controls */}
       <div className={`app-drag flex items-center px-2.5 gap-1.5 ${isCompact ? 'h-8' : 'h-10'}`}>
         {isMac && <div className="w-16 shrink-0" />}
+
+        {browser.isPrivate && (
+          <div className="app-no-drag px-2 py-0.5 rounded-lg bg-violet-500/20 text-violet-300 text-[10px] font-semibold flex items-center gap-1 shrink-0">
+            <EyeOff className="w-3 h-3" />
+            <span>Private</span>
+          </div>
+        )}
 
         <div className="app-no-drag flex items-center gap-1 flex-1 min-w-0 overflow-x-auto no-scrollbar pr-2">
           {browser.tabs.map((tab) => {
@@ -113,10 +129,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               <div
                 key={tab.id}
                 onClick={() => void window.cascade.activateTab(tab.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  void window.cascade.showTabContextMenu(tab.id)
+                }}
                 title={tab.suspended ? `${tab.title} (Suspended to save RAM)` : tab.title}
-                className={`group flex items-center gap-2 ${
+                className={`group flex items-center gap-1.5 ${
                   isCompact ? 'h-6' : 'h-7'
-                } pl-2.5 pr-1.5 rounded-xl text-xs cursor-pointer transition-colors duration-150 max-w-[200px] min-w-[110px] shrink-0 ${
+                } ${
+                  tab.pinned ? 'px-2 min-w-[34px] max-w-[38px] justify-center' : 'pl-2.5 pr-1.5 max-w-[200px] min-w-[110px]'
+                } rounded-xl text-xs cursor-pointer transition-colors duration-150 shrink-0 ${
                   active
                     ? 'bg-white/90 dark:bg-slate-800/95 text-slate-900 dark:text-slate-100 shadow-sm ring-1 ring-slate-900/10 dark:ring-white/10'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
@@ -138,18 +160,37 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Globe className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 )}
 
-                <span className="truncate flex-1 font-medium">{tab.title}</span>
+                {!tab.pinned && <span className="truncate flex-1 font-medium">{tab.title}</span>}
 
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void window.cascade.closeTab(tab.id)
-                  }}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded-md hover:bg-slate-900/10 dark:hover:bg-white/15 transition"
-                  aria-label="Close tab"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                {!tab.pinned && (tab.audible || tab.muted) && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void window.cascade.muteTab(tab.id)
+                    }}
+                    className="p-0.5 rounded hover:bg-slate-900/10 dark:hover:bg-white/15"
+                    title={tab.muted ? 'Unmute tab' : 'Mute tab'}
+                  >
+                    {tab.muted ? (
+                      <VolumeX className="w-3 h-3 text-rose-400" />
+                    ) : (
+                      <Volume2 className="w-3 h-3 text-sky-500" />
+                    )}
+                  </button>
+                )}
+
+                {!tab.pinned && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      void window.cascade.closeTab(tab.id)
+                    }}
+                    className="opacity-0 group-hover:opacity-100 p-0.5 rounded-md hover:bg-slate-900/10 dark:hover:bg-white/15 transition"
+                    aria-label="Close tab"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
               </div>
             )
           })}
@@ -277,6 +318,16 @@ export const TopBar: React.FC<TopBarProps> = ({
               placeholder={`Search with ${browser.settings.searchEngine} or enter website / cascade://downloads`}
               className="w-full bg-transparent text-[13px] text-slate-800 dark:text-slate-100 placeholder:text-slate-400 outline-none"
             />
+            {activeTab && zoomPercent !== 100 && (
+              <button
+                type="button"
+                onClick={() => void window.cascade.setTabZoom(activeTab.id, 1)}
+                className="px-1.5 py-0.5 rounded-md bg-slate-900/10 dark:bg-white/10 text-[10px] font-mono text-slate-600 dark:text-slate-300 shrink-0"
+                title="Reset zoom to 100% (Ctrl/Cmd + 0)"
+              >
+                {zoomPercent}%
+              </button>
+            )}
             {activeTab && !isInternalUrl(activeTab.url) && (
               <button
                 type="button"
@@ -304,6 +355,25 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* Toolbar Controls */}
         <div className="flex items-center gap-1 shrink-0">
+          {activeTab && !isInternalUrl(activeTab.url) && (
+            <>
+              <button
+                onClick={onToggleFind}
+                className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                title="Find in Page (Ctrl/Cmd + F)"
+              >
+                <Search className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => void window.cascade.printPage(activeTab.id)}
+                className="hidden lg:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                title="Print Page (Ctrl/Cmd + P)"
+              >
+                <Printer className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+
           <button
             onClick={() =>
               void window.cascade.updateSettings({
@@ -334,6 +404,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           <button
+            onClick={() => void window.cascade.createTab(INTERNAL_URLS.HISTORY)}
+            className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+            title="History (Ctrl/Cmd + H)"
+          >
+            <History className="w-3.5 h-3.5" />
+          </button>
+
+          <button
             onClick={() =>
               void window.cascade.updateSettings({
                 showBookmarksBar: !browser.settings.showBookmarksBar
@@ -347,6 +425,14 @@ export const TopBar: React.FC<TopBarProps> = ({
             title="Toggle Bookmarks Bar (Ctrl/Cmd + Shift + B)"
           >
             <Bookmark className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => void window.cascade.openPrivateWindow()}
+            className="hidden sm:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+            title="New Private Window (Ctrl/Cmd + Shift + N)"
+          >
+            <EyeOff className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -374,17 +460,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? `bg-gradient-to-r ${pillGradient} text-white shadow-md`
                 : 'bg-slate-900/[0.06] dark:bg-white/[0.09] hover:bg-slate-900/10 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200'
             } ${downloadPulse ? 'ring-2 ring-cyan-300 scale-105' : ''}`}
-            title="Toggle Downloads Mini-HUD (Ctrl/Cmd + J for full Studio)"
+            title="Toggle Downloads Mini-HUD (Ctrl/Cmd + J for full Downloads page)"
           >
             <Download className={`w-3.5 h-3.5 ${hasActive || downloadPulse ? 'animate-bounce' : ''}`} />
             {hasActive ? (
               <span className="font-mono text-[11px]">
-                {activeDownloads} · {formatSpeed(downloads.aggregateSpeedBps)}
+                {activeDownloads}
+                {browser.settings.showDownloadPillSpeed
+                  ? ` · ${formatSpeed(downloads.aggregateSpeedBps)}`
+                  : ''}
               </span>
             ) : (
               <span>Downloads</span>
             )}
-            {downloads.globalSpeedLimitBps && (
+            {downloads.effectiveGlobalLimitBps && (
               <span
                 className="w-2 h-2 rounded-full bg-amber-300 ring-2 ring-white/40"
                 title="Global speed cap active"

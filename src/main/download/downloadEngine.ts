@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises'
 import http from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
-import { categorizeFile } from '../../shared/format'
+import { categorizeFile, isWithinQuietHours } from '../../shared/format'
 import type {
   AddDownloadOptions,
   ChecksumResult,
@@ -23,7 +23,6 @@ const PRIORITY_RANK: Record<DownloadPriority, number> = {
 }
 
 const MIN_SEGMENTED_SIZE = 512 * 1024
-const MAX_REDIRECTS = 10
 
 interface ActiveTask {
   controller: AbortController
@@ -68,7 +67,7 @@ export class DownloadEngine {
     this.store = store
     this.hooks = hooks
     this.items = store.getState().downloads.map((d) => ({ ...d }))
-    this.globalBucket = new TokenBucket(store.getSettings().globalSpeedLimitBps)
+    this.globalBucket = new TokenBucket(this.computeEffectiveGlobalLimit())
     this.startTimers()
   }
 
@@ -78,6 +77,7 @@ export class DownloadEngine {
     }, 500)
 
     this.schedulerTimer = setInterval(() => {
+      this.refreshEffectiveGlobalLimit()
       this.checkScheduledDownloads()
     }, 1000)
   }
@@ -102,7 +102,36 @@ export class DownloadEngine {
     if (demoSpeedHistory && demoSpeedHistory.length > 0) {
       this.speedHistory = [...demoSpeedHistory]
     }
+    this.refreshEffectiveGlobalLimit()
     this.hooks.onSnapshot(this.getSnapshot())
+  }
+
+  computeEffectiveGlobalLimit(): number | null {
+    const settings = this.store.getSettings()
+    const candidates: number[] = []
+    if (settings.globalSpeedLimitBps && settings.globalSpeedLimitBps > 0) {
+      candidates.push(settings.globalSpeedLimitBps)
+    }
+    if (settings.focusModeEnabled && settings.focusModeLimitBps > 0) {
+      candidates.push(settings.focusModeLimitBps)
+    }
+    if (
+      settings.quietHoursEnabled &&
+      settings.quietHoursLimitBps > 0 &&
+      isWithinQuietHours(settings.quietHoursStart, settings.quietHoursEnd)
+    ) {
+      candidates.push(settings.quietHoursLimitBps)
+    }
+    if (candidates.length === 0) return null
+    return Math.min(...candidates)
+  }
+
+  refreshEffectiveGlobalLimit(): void {
+    const next = this.computeEffectiveGlobalLimit()
+    if (next !== this.globalBucket.getRate()) {
+      this.globalBucket.setRate(next)
+      this.hooks.onSnapshot(this.getSnapshot())
+    }
   }
 
   getSnapshot(): DownloadEngineSnapshot {
@@ -110,8 +139,10 @@ export class DownloadEngine {
     let activeCount = 0
     let queuedCount = 0
     let completedCount = 0
+    let totalDownloadedBytes = 0
 
     for (const item of this.items) {
+      totalDownloadedBytes += Math.max(0, item.downloadedBytes)
       if (item.status === 'downloading') {
         activeCount++
         aggregateSpeedBps += item.speedBps
@@ -124,12 +155,14 @@ export class DownloadEngine {
 
     return {
       items: this.items.map((item) => ({ ...item, segments: item.segments.map((s) => ({ ...s })) })),
-      globalSpeedLimitBps: this.globalBucket.getRate(),
+      globalSpeedLimitBps: this.store.getSettings().globalSpeedLimitBps,
+      effectiveGlobalLimitBps: this.globalBucket.getRate(),
       aggregateSpeedBps,
       speedHistory: [...this.speedHistory],
       activeCount,
       queuedCount,
-      completedCount
+      completedCount,
+      totalDownloadedBytes
     }
   }
 
@@ -261,9 +294,30 @@ export class DownloadEngine {
     return id
   }
 
-  /**
-   * Fallback wrapper when Electron encounters blob:/data: URLs that cannot be fetched by Node http/https.
-   */
+  async addBatch(list: AddDownloadOptions[]): Promise<string[]> {
+    const ids: string[] = []
+    for (const item of list) {
+      ids.push(await this.addDownload(item))
+    }
+    return ids
+  }
+
+  async moveDownloadedFile(id: string, targetPath: string): Promise<boolean> {
+    const item = this.items.find((d) => d.id === id)
+    if (!item || item.status !== 'completed') return false
+    await fsp.mkdir(path.dirname(targetPath), { recursive: true })
+    try {
+      await fsp.rename(item.savePath, targetPath)
+    } catch {
+      await fsp.copyFile(item.savePath, targetPath)
+      await this.safeUnlink(item.savePath)
+    }
+    item.savePath = targetPath
+    item.filename = path.basename(targetPath)
+    this.emitSnapshot()
+    return true
+  }
+
   async attachElectronFallback(item: Electron.DownloadItem, exactSavePath?: string): Promise<string> {
     const settings = this.store.getSettings()
     const cleanName = this.sanitizeFilename(item.getFilename() || 'download')
@@ -380,8 +434,8 @@ export class DownloadEngine {
 
   setGlobalSpeedLimit(bps: number | null): void {
     const normalized = bps && bps > 0 ? Math.floor(bps) : null
-    this.globalBucket.setRate(normalized)
     this.store.updateSettings({ globalSpeedLimitBps: normalized })
+    this.globalBucket.setRate(this.computeEffectiveGlobalLimit())
     this.emitSnapshot()
   }
 
@@ -493,6 +547,8 @@ export class DownloadEngine {
     item.completedAt = null
     item.checksumSha256 = undefined
     item.checksumMd5 = undefined
+    item.checksumSha1 = undefined
+    item.checksumSha512 = undefined
     item.errorMessage = undefined
     item.status = 'queued'
     this.retryCounts.delete(id)
@@ -568,33 +624,45 @@ export class DownloadEngine {
     if (!item) throw new Error('Download item not found')
     const targetPath = item.status === 'completed' ? item.savePath : item.tempPath
 
-    const { sha256, md5 } = await new Promise<{ sha256: string; md5: string }>((resolve, reject) => {
-      const hash256 = crypto.createHash('sha256')
-      const hashMd5 = crypto.createHash('md5')
-      const stream = fs.createReadStream(targetPath)
-      stream.on('data', (chunk) => {
-        hash256.update(chunk)
-        hashMd5.update(chunk)
-      })
-      stream.on('error', reject)
-      stream.on('end', () => {
-        resolve({
-          sha256: hash256.digest('hex'),
-          md5: hashMd5.digest('hex')
+    const hashes = await new Promise<{ sha256: string; md5: string; sha1: string; sha512: string }>(
+      (resolve, reject) => {
+        const hash256 = crypto.createHash('sha256')
+        const hashMd5 = crypto.createHash('md5')
+        const hashSha1 = crypto.createHash('sha1')
+        const hashSha512 = crypto.createHash('sha512')
+        const stream = fs.createReadStream(targetPath)
+        stream.on('data', (chunk) => {
+          hash256.update(chunk)
+          hashMd5.update(chunk)
+          hashSha1.update(chunk)
+          hashSha512.update(chunk)
         })
-      })
-    })
+        stream.on('error', reject)
+        stream.on('end', () => {
+          resolve({
+            sha256: hash256.digest('hex'),
+            md5: hashMd5.digest('hex'),
+            sha1: hashSha1.digest('hex'),
+            sha512: hashSha512.digest('hex')
+          })
+        })
+      }
+    )
 
-    item.checksumSha256 = sha256
-    item.checksumMd5 = md5
+    item.checksumSha256 = hashes.sha256
+    item.checksumMd5 = hashes.md5
+    item.checksumSha1 = hashes.sha1
+    item.checksumSha512 = hashes.sha512
     this.emitSnapshot()
 
     const cleanExpected = expectedHash?.trim().toLowerCase()
     const matches = cleanExpected
-      ? cleanExpected === sha256.toLowerCase() || cleanExpected === md5.toLowerCase()
+      ? [hashes.sha256, hashes.md5, hashes.sha1, hashes.sha512].some(
+          (h) => h.toLowerCase() === cleanExpected
+        )
       : undefined
 
-    return { sha256, md5, matches }
+    return { ...hashes, matches }
   }
 
   processQueue(requestHints?: { cookieHeader?: string; userAgent?: string }): void {
@@ -760,7 +828,7 @@ export class DownloadEngine {
       try {
         await this.computeChecksum(item.id)
       } catch {
-        // Ignore checksum calculation failures on deleted/moved files
+        // ignore
       }
     }
 
@@ -1014,9 +1082,10 @@ export class DownloadEngine {
     const baseHeaders: Record<string, string> = {}
     if (requestHints?.cookieHeader) baseHeaders.Cookie = requestHints.cookieHeader
     if (requestHints?.userAgent) baseHeaders['User-Agent'] = requestHints.userAgent
+    const maxRedirects = Math.max(1, this.store.getSettings().maxRedirects || 10)
 
     try {
-      const head = await this.requestOnce(url, 'HEAD', baseHeaders, signal)
+      const head = await this.requestOnce(url, 'HEAD', baseHeaders, signal, maxRedirects)
       head.res.resume()
       if (head.res.statusCode && head.res.statusCode < 400) {
         const len = Number(head.res.headers['content-length'] || 0)
@@ -1045,7 +1114,8 @@ export class DownloadEngine {
       url,
       'GET',
       { ...baseHeaders, Range: 'bytes=0-0' },
-      signal
+      signal,
+      maxRedirects
     )
     getProbe.res.resume()
     const contentRange = String(getProbe.res.headers['content-range'] || '')
@@ -1075,7 +1145,8 @@ export class DownloadEngine {
     headers: Record<string, string>,
     signal: AbortSignal
   ): Promise<{ res: http.IncomingMessage; finalUrl: string }> {
-    return this.requestOnce(url, 'GET', headers, signal)
+    const maxRedirects = Math.max(1, this.store.getSettings().maxRedirects || 10)
+    return this.requestOnce(url, 'GET', headers, signal, maxRedirects)
   }
 
   private async requestOnce(
@@ -1083,7 +1154,7 @@ export class DownloadEngine {
     method: 'HEAD' | 'GET',
     headers: Record<string, string>,
     signal: AbortSignal,
-    redirectsLeft = MAX_REDIRECTS
+    redirectsLeft: number
   ): Promise<{ res: http.IncomingMessage; finalUrl: string }> {
     const parsed = new URL(url)
     const transport = parsed.protocol === 'https:' ? https : http

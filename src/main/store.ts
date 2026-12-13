@@ -1,15 +1,19 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { DEFAULT_SUBFOLDERS } from '../shared/format'
-import type { BookmarkItem, BrowserSettings, DownloadItemRecord } from '../shared/types'
+import { DEFAULT_SUBFOLDERS, isInternalUrl } from '../shared/format'
+import type { BookmarkItem, BrowserSettings, DownloadItemRecord, HistoryEntry } from '../shared/types'
 
 export interface PersistedState {
   settings: BrowserSettings
   bookmarks: BookmarkItem[]
   downloads: DownloadItemRecord[]
+  history: HistoryEntry[]
   lastSessionTabs?: string[]
 }
+
+const MAX_HISTORY_ENTRIES = 2000
 
 export function createDefaultSettings(defaultDownloadsDir: string): BrowserSettings {
   return {
@@ -19,6 +23,8 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
     startupBehavior: 'newtab',
     homepageUrl: 'https://www.google.com',
     spellcheckEnabled: true,
+    defaultZoomPercent: 100,
+    confirmCloseMultipleTabs: true,
 
     // Appearance & Toolbar
     theme: 'system',
@@ -28,17 +34,21 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
     showHomeButton: true,
     showSleepTabsButton: true,
     showBlockedBadge: true,
+    showDownloadPillSpeed: true,
 
-    // Privacy & Shield
+    // Privacy, Security & Permissions
     adBlockEnabled: true,
     sendDntHeader: true,
     httpsOnlyMode: false,
     blockThirdPartyCookies: false,
+    saveBrowsingHistory: true,
+    sitePermissionDefault: 'ask',
     userAgentMode: 'default',
     customUserAgent: '',
 
     // Performance & Memory
     tabSuspendMinutes: 10,
+    muteBackgroundTabs: false,
     hardwareAcceleration: true,
     preallocateSegments: true,
 
@@ -50,14 +60,21 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
     autoOpenDownloadsTab: false,
     notifyOnComplete: true,
 
-    // Speed, Engine & Network
+    // Speed, Engine, Scheduler & Network
     globalSpeedLimitBps: null,
     defaultFileSpeedLimitBps: null,
+    focusModeEnabled: false,
+    focusModeLimitBps: 500 * 1024,
+    quietHoursEnabled: false,
+    quietHoursStart: '09:00',
+    quietHoursEnd: '18:00',
+    quietHoursLimitBps: 1024 * 1024,
     maxConcurrentDownloads: 3,
     defaultSegments: 4,
     autoRetryCount: 2,
     autoRetryDelaySec: 5,
     requestTimeoutSec: 30,
+    maxRedirects: 10,
     autoVerifyChecksum: false,
     defaultPostAction: 'notify',
     proxyMode: 'system',
@@ -68,6 +85,30 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
       subfolders: { ...DEFAULT_SUBFOLDERS }
     }
   }
+}
+
+function defaultBookmarks(): BookmarkItem[] {
+  const now = Date.now()
+  return [
+    {
+      id: 'bm-downloads',
+      title: 'Downloads',
+      url: 'cascade://downloads',
+      createdAt: now
+    },
+    {
+      id: 'bm-history',
+      title: 'History',
+      url: 'cascade://history',
+      createdAt: now
+    },
+    {
+      id: 'bm-bookmarks',
+      title: 'Bookmarks',
+      url: 'cascade://bookmarks',
+      createdAt: now
+    }
+  ]
 }
 
 export class CascadeStore {
@@ -118,35 +159,22 @@ export class CascadeStore {
           })
         : []
 
-      const bookmarks = Array.isArray(parsed.bookmarks)
-        ? parsed.bookmarks
-        : [
-            {
-              id: 'bm-downloads',
-              title: 'Downloads Studio',
-              url: 'cascade://downloads',
-              createdAt: Date.now()
-            }
-          ]
+      const bookmarks = Array.isArray(parsed.bookmarks) ? parsed.bookmarks : defaultBookmarks()
+      const history = Array.isArray(parsed.history) ? parsed.history : []
 
       return {
         settings: mergedSettings,
         bookmarks,
         downloads,
+        history,
         lastSessionTabs: Array.isArray(parsed.lastSessionTabs) ? parsed.lastSessionTabs : undefined
       }
     } catch {
       return {
         settings: defaults,
-        bookmarks: [
-          {
-            id: 'bm-downloads',
-            title: 'Downloads Studio',
-            url: 'cascade://downloads',
-            createdAt: Date.now()
-          }
-        ],
-        downloads: []
+        bookmarks: defaultBookmarks(),
+        downloads: [],
+        history: []
       }
     }
   }
@@ -191,6 +219,50 @@ export class CascadeStore {
 
   setDownloads(downloads: DownloadItemRecord[]): void {
     this.state.downloads = downloads
+    this.scheduleSave()
+  }
+
+  recordVisit(url: string, title?: string, favicon?: string): void {
+    if (!this.state.settings.saveBrowsingHistory || isInternalUrl(url) || !/^https?:\/\//i.test(url)) {
+      return
+    }
+    const now = Date.now()
+    const cleanTitle = (title || url).trim()
+    const existingIdx = this.state.history.findIndex((h) => h.url === url)
+    if (existingIdx >= 0) {
+      const existing = this.state.history[existingIdx]
+      const updated: HistoryEntry = {
+        ...existing,
+        title: cleanTitle || existing.title,
+        favicon: favicon || existing.favicon,
+        visitedAt: now,
+        visitCount: existing.visitCount + 1
+      }
+      this.state.history.splice(existingIdx, 1)
+      this.state.history.unshift(updated)
+    } else {
+      this.state.history.unshift({
+        id: crypto.randomUUID(),
+        url,
+        title: cleanTitle,
+        favicon,
+        visitedAt: now,
+        visitCount: 1
+      })
+      if (this.state.history.length > MAX_HISTORY_ENTRIES) {
+        this.state.history.length = MAX_HISTORY_ENTRIES
+      }
+    }
+    this.scheduleSave()
+  }
+
+  removeHistoryEntry(id: string): void {
+    this.state.history = this.state.history.filter((h) => h.id !== id)
+    this.scheduleSave()
+  }
+
+  clearHistory(): void {
+    this.state.history = []
     this.scheduleSave()
   }
 

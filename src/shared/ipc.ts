@@ -6,7 +6,9 @@ import type {
   ChecksumResult,
   DownloadEngineSnapshot,
   DownloadPriority,
-  DownloadStartedEvent
+  DownloadStartedEvent,
+  FindResult,
+  HistoryEntry
 } from './types'
 
 export const IPC_CHANNELS = {
@@ -23,8 +25,31 @@ export const IPC_CHANNELS = {
   TAB_STOP: 'browser:tab-stop',
   TAB_SUSPEND: 'browser:tab-suspend',
   TAB_SUSPEND_INACTIVE: 'browser:tab-suspend-inactive',
+  TAB_PIN: 'browser:tab-pin',
+  TAB_MUTE: 'browser:tab-mute',
+  TAB_DUPLICATE: 'browser:tab-duplicate',
+  TAB_CLOSE_OTHERS: 'browser:tab-close-others',
+  TAB_REOPEN_CLOSED: 'browser:tab-reopen-closed',
+  TAB_SET_ZOOM: 'browser:tab-set-zoom',
+  TAB_SHOW_CONTEXT_MENU: 'browser:tab-show-context-menu',
+
+  // Page tools (Find in Page, Print, DevTools)
+  PAGE_FIND: 'browser:page-find',
+  PAGE_FIND_STOP: 'browser:page-find-stop',
+  PAGE_FIND_RESULT: 'browser:page-find-result',
+  PAGE_PRINT: 'browser:page-print',
+  PAGE_DEVTOOLS: 'browser:page-devtools',
+
+  // History & Bookmarks
+  HISTORY_GET: 'browser:history-get',
+  HISTORY_REMOVE: 'browser:history-remove',
+  HISTORY_CLEAR: 'browser:history-clear',
   BOOKMARK_TOGGLE: 'browser:bookmark-toggle',
+  BOOKMARK_UPDATE: 'browser:bookmark-update',
   BOOKMARK_REMOVE: 'browser:bookmark-remove',
+  BOOKMARKS_EXPORT_HTML: 'browser:bookmarks-export-html',
+
+  // Settings & Privacy
   SETTINGS_UPDATE: 'browser:settings-update',
   SETTINGS_RESET: 'browser:settings-reset',
   SETTINGS_EXPORT: 'browser:settings-export',
@@ -41,6 +66,7 @@ export const IPC_CHANNELS = {
   WINDOW_MAXIMIZE: 'window:maximize',
   WINDOW_CLOSE: 'window:close',
   WINDOW_IS_MAXIMIZED: 'window:is-maximized',
+  WINDOW_NEW_PRIVATE: 'window:new-private',
   POPUP_DISMISS: 'popup:dismiss',
   POPUP_HOVER: 'popup:hover',
   POPUP_OPEN_STUDIO: 'popup:open-studio',
@@ -50,6 +76,9 @@ export const IPC_CHANNELS = {
   DOWNLOAD_SNAPSHOT_UPDATED: 'download:snapshot-updated',
   DOWNLOAD_STARTED: 'download:started',
   DOWNLOAD_ADD: 'download:add',
+  DOWNLOAD_BATCH_ADD: 'download:batch-add',
+  DOWNLOAD_PICK_SAVE_PATH: 'download:pick-save-path',
+  DOWNLOAD_MOVE_FILE: 'download:move-file',
   DOWNLOAD_PAUSE: 'download:pause',
   DOWNLOAD_RESUME: 'download:resume',
   DOWNLOAD_CANCEL: 'download:cancel',
@@ -73,6 +102,7 @@ export interface CascadeApi {
   getBrowserSnapshot: () => Promise<BrowserSnapshot>
   onBrowserStateChanged: (cb: (snapshot: BrowserSnapshot) => void) => () => void
   onShortcutTriggered: (cb: (action: string) => void) => () => void
+  onFindResult: (cb: (result: FindResult) => void) => () => void
 
   createTab: (url?: string) => Promise<void>
   activateTab: (tabId: string) => Promise<void>
@@ -84,14 +114,33 @@ export interface CascadeApi {
   stopTab: (tabId: string) => Promise<void>
   suspendTab: (tabId: string) => Promise<void>
   suspendInactiveTabs: () => Promise<void>
+  pinTab: (tabId: string) => Promise<void>
+  muteTab: (tabId: string) => Promise<void>
+  duplicateTab: (tabId: string) => Promise<void>
+  closeOtherTabs: (tabId: string) => Promise<void>
+  reopenClosedTab: () => Promise<void>
+  setTabZoom: (tabId: string, zoomFactor: number) => Promise<void>
+  showTabContextMenu: (tabId: string) => Promise<void>
+
+  findInPage: (tabId: string, text: string, options?: { forward?: boolean; findNext?: boolean }) => Promise<void>
+  stopFindInPage: (tabId: string) => Promise<void>
+  printPage: (tabId: string) => Promise<void>
+  openDevTools: (tabId: string) => Promise<void>
+
+  getHistory: () => Promise<HistoryEntry[]>
+  removeHistoryEntry: (id: string) => Promise<void>
+  clearHistory: () => Promise<void>
 
   toggleBookmark: (item: Omit<BookmarkItem, 'id' | 'createdAt'>) => Promise<void>
+  updateBookmark: (id: string, patch: { title?: string; url?: string }) => Promise<void>
   removeBookmark: (id: string) => Promise<void>
+  exportBookmarksHtml: () => Promise<string>
+
   updateSettings: (patch: Partial<BrowserSettings>) => Promise<BrowserSettings>
   resetSettings: () => Promise<BrowserSettings>
   exportSettings: () => Promise<string>
   importSettings: (json: string) => Promise<BrowserSettings>
-  clearBrowsingData: (kind: 'cache' | 'cookies' | 'all') => Promise<void>
+  clearBrowsingData: (kind: 'cache' | 'cookies' | 'history' | 'all') => Promise<void>
   resetBlockedCount: () => Promise<void>
   setOverlayInset: (inset: { top?: number; right?: number; hideWebView?: boolean }) => Promise<void>
   chooseDirectory: (defaultPath?: string) => Promise<string | null>
@@ -101,6 +150,7 @@ export interface CascadeApi {
   maximizeWindow: () => Promise<boolean>
   closeWindow: () => Promise<void>
   isWindowMaximized: () => Promise<boolean>
+  openPrivateWindow: () => Promise<void>
   dismissDownloadPopup: () => Promise<void>
   setDownloadPopupHover: (hovering: boolean) => Promise<void>
   openStudioFromPopup: () => Promise<void>
@@ -109,6 +159,9 @@ export interface CascadeApi {
   onDownloadSnapshotUpdated: (cb: (snapshot: DownloadEngineSnapshot) => void) => () => void
   onDownloadStarted: (cb: (event: DownloadStartedEvent) => void) => () => void
   addDownload: (options: AddDownloadOptions) => Promise<string>
+  addBatchDownloads: (items: AddDownloadOptions[]) => Promise<string[]>
+  pickSavePath: (defaultFilename: string) => Promise<string | null>
+  moveDownloadedFile: (id: string) => Promise<boolean>
   pauseDownload: (id: string) => Promise<void>
   resumeDownload: (id: string) => Promise<void>
   cancelDownload: (id: string) => Promise<void>
