@@ -13,6 +13,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  RefreshCw,
   RotateCcw,
   Search,
   Shield,
@@ -36,11 +37,13 @@ import type {
   StartupBehavior,
   ThemeMode,
   UiDensity,
+  UpdateState,
   UserAgentMode
 } from '../../../shared/types'
 
 interface SettingsViewProps {
   browser: BrowserSnapshot
+  updateState: UpdateState | null
 }
 
 type SettingsSection =
@@ -103,8 +106,8 @@ const SECTIONS: Array<{
   },
   {
     id: 'about',
-    label: 'Backup & About',
-    keywords: 'export import reset json html version electron chromium node',
+    label: 'Updates & About',
+    keywords: 'update upgrade check version notify release export import reset json html electron chromium node',
     icon: Info
   }
 ]
@@ -155,7 +158,7 @@ const ToggleRow: React.FC<{
   </div>
 )
 
-export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
+export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState }) => {
   const settings = browser.settings
   const [activeSection, setActiveSection] = useState<SettingsSection>('general')
   const [searchQuery, setSearchQuery] = useState('')
@@ -1275,10 +1278,134 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
           )}
 
           {activeSection === 'about' && (
-            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                Backup, Export &amp; Runtime Info
-              </h2>
+            <>
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                      Software Updates
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Current version: v{browser.versions.app}
+                      {updateState?.lastCheckedAt
+                        ? ` · Last checked ${new Date(updateState.lastCheckedAt).toLocaleTimeString()}`
+                        : ''}
+                    </p>
+                  </div>
+                  <button
+                    disabled={updateState?.status === 'checking' || updateState?.status === 'downloading'}
+                    onClick={() => void window.cascade.checkForUpdates(true)}
+                    className="px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${updateState?.status === 'checking' ? 'animate-spin' : ''}`}
+                    />
+                    <span>
+                      {updateState?.status === 'checking' ? 'Checking...' : 'Check for Updates'}
+                    </span>
+                  </button>
+                </div>
+
+                {updateState && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.06] space-y-2.5">
+                    {updateState.status === 'up-to-date' && (
+                      <div className="text-emerald-600 dark:text-emerald-400 font-medium">
+                        ✓ Cascade v{updateState.currentVersion} is up to date.
+                      </div>
+                    )}
+                    {updateState.status === 'idle' && (
+                      <div className="text-slate-500">
+                        Click &ldquo;Check for Updates&rdquo; to check GitHub Releases.
+                      </div>
+                    )}
+                    {updateState.status === 'error' && (
+                      <div className="text-rose-500">
+                        Update check failed: {updateState.errorMessage}
+                      </div>
+                    )}
+                    {updateState.status === 'downloading' && (
+                      <div className="text-sky-600 dark:text-sky-400 font-medium">
+                        Downloading Cascade v{updateState.latestVersion}... Check Downloads for live progress.
+                      </div>
+                    )}
+                    {(updateState.status === 'available' || updateState.status === 'ready') && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold text-emerald-700 dark:text-emerald-300">
+                            Cascade v{updateState.latestVersion} is{' '}
+                            {updateState.status === 'ready' ? 'ready to install' : 'available'}
+                          </div>
+                          {updateState.assetName && (
+                            <span className="font-mono text-[10px] text-slate-400">
+                              {updateState.assetName}
+                            </span>
+                          )}
+                        </div>
+                        {updateState.releaseNotes && (
+                          <div className="max-h-24 overflow-y-auto text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-wrap bg-white/60 dark:bg-black/20 p-2.5 rounded-lg">
+                            {updateState.releaseNotes}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {updateState.status === 'ready' ? (
+                            <button
+                              onClick={() => void window.cascade.installUpdate()}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
+                            >
+                              Install Now
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => void window.cascade.downloadUpdate()}
+                              className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-semibold"
+                            >
+                              Download Update
+                            </button>
+                          )}
+                          {updateState.releaseUrl && (
+                            <button
+                              onClick={() => void window.cascade.createTab(updateState.releaseUrl)}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 font-medium"
+                            >
+                              View on GitHub
+                            </button>
+                          )}
+                          {updateState.latestVersion && updateState.status === 'available' && (
+                            <button
+                              onClick={() =>
+                                void window.cascade.skipUpdateVersion(updateState.latestVersion ?? null)
+                              }
+                              className="px-3 py-1.5 rounded-lg text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
+                            >
+                              Skip This Version
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+                  <ToggleRow
+                    title="Automatically Check for Updates"
+                    description="Check GitHub Releases quietly on startup and every 6 hours."
+                    checked={settings.autoCheckUpdates}
+                    onChange={(v) => update({ autoCheckUpdates: v })}
+                  />
+                  <ToggleRow
+                    title="Notify When an Update Is Available"
+                    description="Show a desktop notification and top banner when a newer Cascade release is published."
+                    checked={settings.notifyOnUpdates}
+                    onChange={(v) => update({ notifyOnUpdates: v })}
+                  />
+                </div>
+              </section>
+
+              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  Backup, Export &amp; Runtime Info
+                </h2>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 font-mono text-[11px]">
                 <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-white/[0.04]">
@@ -1339,7 +1466,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser }) => {
                   <span>Reset All Settings</span>
                 </button>
               </div>
-            </section>
+              </section>
+            </>
           )}
         </div>
       </div>

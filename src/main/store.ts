@@ -60,6 +60,11 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
     autoOpenDownloadsTab: false,
     notifyOnComplete: true,
 
+    // Software Updates
+    autoCheckUpdates: true,
+    notifyOnUpdates: true,
+    skippedUpdateVersion: null,
+
     // Speed, Engine, Scheduler & Network
     globalSpeedLimitBps: null,
     defaultFileSpeedLimitBps: null,

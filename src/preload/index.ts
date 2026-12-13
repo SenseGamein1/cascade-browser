@@ -8,7 +8,8 @@ import type {
   DownloadEngineSnapshot,
   DownloadPriority,
   DownloadStartedEvent,
-  FindResult
+  FindResult,
+  UpdateState
 } from '../shared/types'
 
 const api: CascadeApi = {
@@ -119,7 +120,18 @@ const api: CascadeApi = {
   openDownloadedFile: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_OPEN_FILE, id),
   showDownloadedInFolder: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_SHOW_IN_FOLDER, id),
   computeChecksum: (id, expectedHash) =>
-    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_COMPUTE_CHECKSUM, id, expectedHash)
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_COMPUTE_CHECKSUM, id, expectedHash),
+
+  getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATE),
+  onUpdateStateChanged: (cb) => {
+    const listener = (_ev: Electron.IpcRendererEvent, state: UpdateState): void => cb(state)
+    ipcRenderer.on(IPC_CHANNELS.UPDATE_STATE_CHANGED, listener)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.UPDATE_STATE_CHANGED, listener)
+  },
+  checkForUpdates: (manual) => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_CHECK, manual),
+  downloadUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_DOWNLOAD),
+  installUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_INSTALL),
+  skipUpdateVersion: (version) => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_SKIP, version)
 }
 
 contextBridge.exposeInMainWorld('cascade', api)

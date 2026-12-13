@@ -29,12 +29,19 @@ import {
   MoonStar
 } from 'lucide-react'
 import { formatSpeed, INTERNAL_URLS, isInternalUrl } from '../../../shared/format'
-import type { AccentTheme, BrowserSnapshot, DownloadEngineSnapshot, TabInfo } from '../../../shared/types'
+import type {
+  AccentTheme,
+  BrowserSnapshot,
+  DownloadEngineSnapshot,
+  TabInfo,
+  UpdateState
+} from '../../../shared/types'
 import { CascadeLogo } from './CascadeLogo'
 
 interface TopBarProps {
   browser: BrowserSnapshot
   downloads: DownloadEngineSnapshot
+  updateState: UpdateState | null
   miniHudOpen: boolean
   onToggleMiniHud: () => void
   onToggleFind: () => void
@@ -53,6 +60,7 @@ const ACCENT_PILL_GRADIENT: Record<AccentTheme, string> = {
 export const TopBar: React.FC<TopBarProps> = ({
   browser,
   downloads,
+  updateState,
   miniHudOpen,
   onToggleMiniHud,
   onToggleFind,
@@ -445,10 +453,17 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           <button
             onClick={() => void window.cascade.createTab(INTERNAL_URLS.SETTINGS)}
-            className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
-            title="Cascade Settings"
+            className="relative w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+            title={
+              updateState?.status === 'available' || updateState?.status === 'ready'
+                ? `Cascade Update v${updateState.latestVersion} available`
+                : 'Cascade Settings'
+            }
           >
             <Settings className="w-3.5 h-3.5" />
+            {(updateState?.status === 'available' || updateState?.status === 'ready') && (
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+            )}
           </button>
 
           {/* Live Cascade Download Pill */}

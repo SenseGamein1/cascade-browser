@@ -137,6 +137,11 @@ export interface BrowserSettings {
   autoOpenDownloadsTab: boolean
   notifyOnComplete: boolean
 
+  // Software Updates
+  autoCheckUpdates: boolean
+  notifyOnUpdates: boolean
+  skippedUpdateVersion: string | null
+
   // Speed, Engine, Scheduler & Network
   globalSpeedLimitBps: number | null
   defaultFileSpeedLimitBps: number | null
@@ -196,6 +201,31 @@ export interface FindResult {
   activeMatchOrdinal: number
   matches: number
   requestId: number
+}
+
+export type UpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'up-to-date'
+  | 'downloading'
+  | 'ready'
+  | 'error'
+
+export interface UpdateState {
+  status: UpdateStatus
+  currentVersion: string
+  latestVersion?: string
+  releaseUrl?: string
+  releaseNotes?: string
+  publishedAt?: string
+  assetName?: string
+  assetUrl?: string
+  assetSize?: number
+  downloadId?: string
+  downloadedPath?: string
+  lastCheckedAt?: number
+  errorMessage?: string
 }
 
 export interface DownloadEngineSnapshot {

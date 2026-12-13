@@ -8,7 +8,8 @@ import type {
   DownloadPriority,
   DownloadStartedEvent,
   FindResult,
-  HistoryEntry
+  HistoryEntry,
+  UpdateState
 } from './types'
 
 export const IPC_CHANNELS = {
@@ -94,7 +95,15 @@ export const IPC_CHANNELS = {
   DOWNLOAD_SET_PRIORITY: 'download:set-priority',
   DOWNLOAD_OPEN_FILE: 'download:open-file',
   DOWNLOAD_SHOW_IN_FOLDER: 'download:show-in-folder',
-  DOWNLOAD_COMPUTE_CHECKSUM: 'download:compute-checksum'
+  DOWNLOAD_COMPUTE_CHECKSUM: 'download:compute-checksum',
+
+  // Software Updates
+  UPDATE_GET_STATE: 'update:get-state',
+  UPDATE_STATE_CHANGED: 'update:state-changed',
+  UPDATE_CHECK: 'update:check',
+  UPDATE_DOWNLOAD: 'update:download',
+  UPDATE_INSTALL: 'update:install',
+  UPDATE_SKIP: 'update:skip'
 } as const
 
 export interface CascadeApi {
@@ -178,4 +187,11 @@ export interface CascadeApi {
   openDownloadedFile: (id: string) => Promise<boolean>
   showDownloadedInFolder: (id: string) => Promise<void>
   computeChecksum: (id: string, expectedHash?: string) => Promise<ChecksumResult>
+
+  getUpdateState: () => Promise<UpdateState>
+  onUpdateStateChanged: (cb: (state: UpdateState) => void) => () => void
+  checkForUpdates: (manual?: boolean) => Promise<UpdateState>
+  downloadUpdate: () => Promise<string | null>
+  installUpdate: () => Promise<boolean>
+  skipUpdateVersion: (version: string | null) => Promise<void>
 }

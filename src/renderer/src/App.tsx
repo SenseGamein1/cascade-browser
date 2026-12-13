@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { INTERNAL_URLS, isInternalUrl } from '../../shared/format'
-import type { BrowserSnapshot, DownloadEngineSnapshot, FindResult } from '../../shared/types'
+import type { BrowserSnapshot, DownloadEngineSnapshot, FindResult, UpdateState } from '../../shared/types'
 import { BookmarksView } from './components/BookmarksView'
 import { DownloadsStudio } from './components/DownloadsStudio'
 import { DownloadStartedPopup } from './components/DownloadStartedPopup'
@@ -26,6 +26,8 @@ export const App: React.FC = () => {
 const BrowserShell: React.FC = () => {
   const [browser, setBrowser] = useState<BrowserSnapshot | null>(null)
   const [downloads, setDownloads] = useState<DownloadEngineSnapshot | null>(null)
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null)
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false)
   const [miniHudOpen, setMiniHudOpen] = useState(false)
   const [findOpen, setFindOpen] = useState(false)
   const [findResult, setFindResult] = useState<FindResult | null>(null)
@@ -43,12 +45,21 @@ const BrowserShell: React.FC = () => {
     void window.cascade.getDownloadSnapshot().then((snap) => {
       if (mounted) setDownloads(snap)
     })
+    void window.cascade.getUpdateState().then((st) => {
+      if (mounted) setUpdateState(st)
+    })
 
     const unsubBrowser = window.cascade.onBrowserStateChanged((snap) => {
       setBrowser(snap)
     })
     const unsubDownloads = window.cascade.onDownloadSnapshotUpdated((snap) => {
       setDownloads(snap)
+    })
+    const unsubUpdate = window.cascade.onUpdateStateChanged((st) => {
+      setUpdateState(st)
+      if (st.status === 'available' || st.status === 'ready') {
+        setUpdateBannerDismissed(false)
+      }
     })
     const unsubStarted = window.cascade.onDownloadStarted(() => {
       setDownloadPulse(true)
@@ -71,6 +82,7 @@ const BrowserShell: React.FC = () => {
       if (pulseTimer) clearTimeout(pulseTimer)
       unsubBrowser()
       unsubDownloads()
+      unsubUpdate()
       unsubStarted()
       unsubFind()
       unsubShortcut()
@@ -101,6 +113,8 @@ const BrowserShell: React.FC = () => {
   }, [
     miniHudOpen,
     findOpen,
+    updateState?.status,
+    updateBannerDismissed,
     browser?.activeTabId,
     browser?.tabs,
     browser?.settings.showBookmarksBar,
@@ -125,12 +139,63 @@ const BrowserShell: React.FC = () => {
         <TopBar
           browser={browser}
           downloads={downloads}
+          updateState={updateState}
           miniHudOpen={miniHudOpen}
           onToggleMiniHud={() => setMiniHudOpen((v) => !v)}
           onToggleFind={() => setFindOpen((v) => !v)}
           focusOmniboxTick={focusOmniboxTick}
           downloadPulse={downloadPulse}
         />
+        {updateState &&
+          !updateBannerDismissed &&
+          (updateState.status === 'available' || updateState.status === 'ready') && (
+            <div className="h-9 px-4 border-t border-emerald-500/20 bg-emerald-500/10 text-emerald-900 dark:text-emerald-100 flex items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 truncate">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                <span className="font-medium truncate">
+                  {updateState.status === 'ready'
+                    ? `Cascade v${updateState.latestVersion} is ready to install`
+                    : `Cascade v${updateState.latestVersion} is available`}
+                </span>
+                {updateState.assetName && (
+                  <span className="text-[11px] opacity-75 hidden sm:inline">
+                    ({updateState.assetName})
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {updateState.status === 'ready' ? (
+                  <button
+                    onClick={() => void window.cascade.installUpdate()}
+                    className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 transition"
+                  >
+                    Install Now
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => void window.cascade.downloadUpdate()}
+                    className="px-2.5 py-1 rounded-md bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-500 transition"
+                  >
+                    Download Update
+                  </button>
+                )}
+                {updateState.releaseUrl && (
+                  <button
+                    onClick={() => void window.cascade.createTab(updateState.releaseUrl)}
+                    className="px-2 py-1 rounded-md hover:bg-emerald-500/15 text-[11px] font-medium"
+                  >
+                    Notes
+                  </button>
+                )}
+                <button
+                  onClick={() => setUpdateBannerDismissed(true)}
+                  className="px-2 py-1 rounded-md hover:bg-emerald-500/15 text-[11px]"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
         {findOpen && activeTab && !internal && (
           <FindBar
             activeTabId={activeTab.id}
@@ -149,7 +214,7 @@ const BrowserShell: React.FC = () => {
             activeUrl === INTERNAL_URLS.DOWNLOADS ? (
               <DownloadsStudio snapshot={downloads} settings={browser.settings} />
             ) : activeUrl === INTERNAL_URLS.SETTINGS ? (
-              <SettingsView browser={browser} />
+              <SettingsView browser={browser} updateState={updateState} />
             ) : activeUrl === INTERNAL_URLS.HISTORY ? (
               <HistoryView activeTabId={browser.activeTabId} />
             ) : activeUrl === INTERNAL_URLS.BOOKMARKS ? (

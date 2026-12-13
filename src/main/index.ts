@@ -18,6 +18,7 @@ import { maybeCaptureDemoScreenshots } from './captureDemo'
 import { DownloadEngine } from './download/downloadEngine'
 import { CascadeStore } from './store'
 import { TabManager } from './tabManager'
+import { UpdateManager } from './updater'
 
 let mainWindow: BrowserWindow | null = null
 let popupWindow: BrowserWindow | null = null
@@ -27,6 +28,7 @@ let topBarHeight = 88
 
 let store: CascadeStore
 let downloadEngine: DownloadEngine
+let updateManager: UpdateManager
 const tabManagers = new Map<number, TabManager>()
 const configuredSessions = new Set<Electron.Session>()
 let blockedCount = 0
@@ -755,6 +757,18 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_COMPUTE_CHECKSUM, (_e, id: string, expected?: string) =>
     downloadEngine.computeChecksum(id, expected)
   )
+
+  // Software Updates IPC
+  ipcMain.handle(IPC_CHANNELS.UPDATE_GET_STATE, () => updateManager.getState())
+  ipcMain.handle(IPC_CHANNELS.UPDATE_CHECK, (_e, manual?: boolean) =>
+    updateManager.checkForUpdates(Boolean(manual))
+  )
+  ipcMain.handle(IPC_CHANNELS.UPDATE_DOWNLOAD, () => updateManager.downloadUpdate())
+  ipcMain.handle(IPC_CHANNELS.UPDATE_INSTALL, () => updateManager.installUpdate())
+  ipcMain.handle(IPC_CHANNELS.UPDATE_SKIP, (_e, version: string | null) => {
+    updateManager.skipVersion(version)
+    broadcastAllWindows()
+  })
 }
 
 function createBrowserWindow(isPrivate = false): BrowserWindow {
@@ -915,6 +929,7 @@ app.whenReady().then(async () => {
   store = new CascadeStore(app.getPath('userData'), app.getPath('downloads'))
   downloadEngine = new DownloadEngine(store, {
     onSnapshot: (snapshot) => {
+      updateManager?.syncFromDownloadSnapshot(snapshot)
       for (const winId of tabManagers.keys()) {
         const w = BrowserWindow.fromId(winId)
         if (w && !w.isDestroyed()) {
@@ -942,6 +957,39 @@ app.whenReady().then(async () => {
     }
   })
 
+  updateManager = new UpdateManager(app.getVersion(), store, downloadEngine, {
+    onStateChanged: (updateState) => {
+      for (const winId of tabManagers.keys()) {
+        const w = BrowserWindow.fromId(winId)
+        if (w && !w.isDestroyed()) {
+          w.webContents.send(IPC_CHANNELS.UPDATE_STATE_CHANGED, updateState)
+        }
+      }
+    },
+    onNotify: (title, body) => {
+      if (Notification.isSupported()) {
+        const n = new Notification({ title, body })
+        n.on('click', () => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.show()
+            mainWindow.focus()
+            tabManagers.get(mainWindow.id)?.createTab(INTERNAL_URLS.SETTINGS, true)
+          }
+        })
+        n.show()
+      }
+    },
+    onOpenInstaller: async (filePath) => {
+      const err = await shell.openPath(filePath)
+      return err === ''
+    },
+    onOpenReleasePage: (url) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        tabManagers.get(mainWindow.id)?.createTab(url, true)
+      }
+    }
+  })
+
   nativeTheme.on('updated', () => {
     broadcastAllWindows()
   })
@@ -950,6 +998,9 @@ app.whenReady().then(async () => {
   await applyProxySettings()
   registerIpcHandlers()
   createBrowserWindow(false)
+  if (!process.env.CASCADE_CAPTURE_DIR) {
+    updateManager.start()
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -959,6 +1010,7 @@ app.whenReady().then(async () => {
 })
 
 app.on('before-quit', async () => {
+  updateManager?.dispose()
   downloadEngine?.dispose()
   for (const tm of tabManagers.values()) {
     tm.dispose()
