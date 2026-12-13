@@ -33,8 +33,17 @@ export const DownloadStartedPopup: React.FC = () => {
 
   useEffect(() => {
     if (!browser) return
-    document.documentElement.classList.toggle('dark', browser.resolvedDark)
-  }, [browser?.resolvedDark])
+    const root = document.documentElement
+    root.classList.toggle('dark', browser.resolvedDark)
+    root.dataset.accent = browser.settings.accentTheme || 'sapphire'
+    root.dataset.surface = browser.settings.surfaceStyle || 'frosted'
+    root.dataset.font = browser.settings.fontScale || 'default'
+  }, [
+    browser?.resolvedDark,
+    browser?.settings.accentTheme,
+    browser?.settings.surfaceStyle,
+    browser?.settings.fontScale
+  ])
 
   const item: DownloadItemRecord | undefined =
     snapshot?.items.find((d) => d.id === targetId) ?? snapshot?.items[0]

@@ -28,6 +28,12 @@ export type AccentTheme = 'sapphire' | 'violet' | 'emerald' | 'amber' | 'coral'
 
 export type UiDensity = 'comfortable' | 'compact'
 
+export type SurfaceStyle = 'frosted' | 'solid' | 'vivid'
+
+export type FontScale = 'small' | 'default' | 'large'
+
+export type DownloadSortMode = 'newest' | 'oldest' | 'largest' | 'name'
+
 export type UserAgentMode = 'default' | 'chrome' | 'custom'
 
 export type ProxyMode = 'system' | 'direct' | 'custom'
@@ -73,6 +79,7 @@ export interface DownloadItemRecord {
   checksumMd5?: string
   checksumSha1?: string
   checksumSha512?: string
+  fileMissing?: boolean
   referrer?: string
   engineMode: 'custom' | 'electron'
 }
@@ -106,6 +113,8 @@ export interface BrowserSettings {
   // Appearance & Toolbar
   theme: ThemeMode
   accentTheme: AccentTheme
+  surfaceStyle: SurfaceStyle
+  fontScale: FontScale
   uiDensity: UiDensity
   showBookmarksBar: boolean
   showHomeButton: boolean

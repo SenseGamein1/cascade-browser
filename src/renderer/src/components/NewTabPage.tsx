@@ -46,7 +46,7 @@ export const NewTabPage: React.FC<NewTabPageProps> = ({ browser, downloads }) =>
             />
             <button
               type="submit"
-              className="w-9 h-9 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-500 text-white flex items-center justify-center hover:brightness-110 transition shrink-0"
+              className="w-9 h-9 rounded-2xl accent-bg flex items-center justify-center transition shrink-0"
               aria-label="Go"
             >
               <ArrowRight className="w-4 h-4" />

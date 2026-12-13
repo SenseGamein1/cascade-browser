@@ -29,6 +29,8 @@ export function createDefaultSettings(defaultDownloadsDir: string): BrowserSetti
     // Appearance & Toolbar
     theme: 'system',
     accentTheme: 'sapphire',
+    surfaceStyle: 'frosted',
+    fontScale: 'default',
     uiDensity: 'comfortable',
     showBookmarksBar: true,
     showHomeButton: true,

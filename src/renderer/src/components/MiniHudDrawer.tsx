@@ -1,10 +1,11 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   FolderOpen,
   Gauge,
   Pause,
   Play,
+  RotateCcw,
   SlidersHorizontal,
   X
 } from 'lucide-react'
@@ -22,13 +23,17 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
   const [openLimitId, setOpenLimitId] = useState<string | null>(null)
   const recentItems = snapshot.items.slice(0, 8)
 
+  useEffect(() => {
+    void window.cascade.refreshFilePresence()
+  }, [])
+
   return (
     <aside className="w-[390px] shrink-0 h-full glass-elevated border-y-0 border-r-0 flex flex-col z-20 shadow-glass dark:shadow-glass-dark">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-900/[0.06] dark:border-white/[0.08]">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-900/[0.06] dark:border-white/[0.1]">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Cascade Mini-HUD
+            Downloads
           </h2>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {snapshot.activeCount} active · {formatSpeed(snapshot.aggregateSpeedBps)}
@@ -36,7 +41,7 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 rounded-xl hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400 transition"
+          className="p-1.5 rounded-xl hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-500 dark:text-slate-300 transition"
           aria-label="Close Mini-HUD"
         >
           <X className="w-4 h-4" />
@@ -44,15 +49,15 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
       </div>
 
       {/* Global Speed Cap Strip */}
-      <div className="px-4 py-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.08] bg-slate-900/[0.02] dark:bg-white/[0.02]">
+      <div className="px-4 py-2.5 border-b border-slate-900/[0.06] dark:border-white/[0.1] bg-slate-900/[0.02] dark:bg-white/[0.03]">
         <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1.5">
           <span className="flex items-center gap-1.5">
             <SlidersHorizontal className="w-3.5 h-3.5 text-amber-500" />
             Global Bandwidth Cap
           </span>
           <span className="font-mono text-amber-600 dark:text-amber-400">
-            {snapshot.globalSpeedLimitBps
-              ? formatSpeed(snapshot.globalSpeedLimitBps)
+            {snapshot.effectiveGlobalLimitBps
+              ? formatSpeed(snapshot.effectiveGlobalLimitBps)
               : 'Unlimited'}
           </span>
         </div>
@@ -71,7 +76,7 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
                 className={`flex-1 py-1 rounded-lg text-[11px] font-medium transition ${
                   active
                     ? preset.bps === null
-                      ? 'bg-sky-500 text-white'
+                      ? 'accent-bg'
                       : 'bg-amber-500 text-white'
                     : 'bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
                 }`}
@@ -92,6 +97,7 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
           </div>
         ) : (
           recentItems.map((item) => {
+            const isDeleted = item.status === 'completed' && Boolean(item.fileMissing)
             const pct =
               item.totalBytes > 0
                 ? Math.min(100, Math.round((item.downloadedBytes / item.totalBytes) * 100))
@@ -104,17 +110,26 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
             return (
               <div
                 key={item.id}
-                className="relative glass-panel rounded-2xl p-3 space-y-2 transition hover:ring-1 hover:ring-sky-500/30"
+                className="relative rounded-xl border surface-card p-3 space-y-2 transition hover:ring-1 hover:ring-sky-500/30"
               >
                 <div className="flex items-start gap-2.5">
-                  <CategoryIconBadge category={item.category} size="sm" />
+                  <div className={isDeleted ? 'opacity-40 grayscale' : ''}>
+                    <CategoryIconBadge category={item.category} size="sm" />
+                  </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                    <div
+                      className={`text-xs font-semibold truncate ${
+                        isDeleted
+                          ? 'line-through text-slate-400 dark:text-slate-500'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
                       {item.filename}
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-2">
                       <span>{formatBytes(item.downloadedBytes)}</span>
                       {item.totalBytes > 0 && <span>/ {formatBytes(item.totalBytes)}</span>}
+                      {isDeleted && <span className="text-rose-400">Deleted</span>}
                       {item.status === 'downloading' && (
                         <span className="font-mono text-sky-600 dark:text-sky-400">
                           {formatSpeed(item.speedBps)} · {formatEta(item.etaSeconds)}
@@ -134,9 +149,17 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
                 )}
 
                 <div className="flex items-center justify-between pt-0.5">
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${accent.badgeCls}`}>
-                    {accent.label}
-                    {isThrottled && item.speedLimitBps ? ` · ${formatSpeed(item.speedLimitBps)}` : ''}
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                      isDeleted
+                        ? 'bg-rose-500/15 text-rose-500 dark:text-rose-300'
+                        : accent.badgeCls
+                    }`}
+                  >
+                    {isDeleted ? 'Removed' : accent.label}
+                    {!isDeleted && isThrottled && item.speedLimitBps
+                      ? ` · ${formatSpeed(item.speedLimitBps)}`
+                      : ''}
                   </span>
 
                   <div className="flex items-center gap-1">
@@ -150,7 +173,7 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
                         className={`p-1.5 rounded-lg text-xs transition ${
                           isThrottled
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                            : 'hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-500 dark:text-slate-400'
+                            : 'hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-500 dark:text-slate-300'
                         }`}
                         title="Throttle download speed"
                       >
@@ -178,13 +201,23 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
                       </button>
                     )}
 
-                    {item.status === 'completed' && (
+                    {item.status === 'completed' && !isDeleted && (
                       <button
                         onClick={() => void window.cascade.showDownloadedInFolder(item.id)}
                         className="p-1.5 rounded-lg hover:bg-slate-900/10 dark:hover:bg-white/10 text-emerald-600 dark:text-emerald-400 transition"
                         title="Show in Folder"
                       >
                         <FolderOpen className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {item.status === 'completed' && isDeleted && (
+                      <button
+                        onClick={() => void window.cascade.restartDownload(item.id)}
+                        className="p-1.5 rounded-lg hover:bg-slate-900/10 dark:hover:bg-white/10 text-sky-600 dark:text-sky-400 transition"
+                        title="Re-download"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -206,15 +239,15 @@ export const MiniHudDrawer: React.FC<MiniHudDrawerProps> = ({ snapshot, onClose 
       </div>
 
       {/* Footer */}
-      <div className="p-3 border-t border-slate-900/[0.06] dark:border-white/[0.08]">
+      <div className="p-3 border-t border-slate-900/[0.06] dark:border-white/[0.1]">
         <button
           onClick={() => {
             onClose()
             void window.cascade.createTab(INTERNAL_URLS.DOWNLOADS)
           }}
-          className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-500 hover:brightness-105 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 transition"
+          className="w-full py-2.5 px-4 rounded-xl accent-bg text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition"
         >
-          <span>Open Full Downloads Studio</span>
+          <span>Open All Downloads</span>
           <ArrowUpRight className="w-4 h-4" />
         </button>
       </div>

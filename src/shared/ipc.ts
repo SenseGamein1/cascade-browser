@@ -34,11 +34,13 @@ export const IPC_CHANNELS = {
   TAB_SET_ZOOM: 'browser:tab-set-zoom',
   TAB_SHOW_CONTEXT_MENU: 'browser:tab-show-context-menu',
 
-  // Page tools (Find in Page, Print, DevTools)
+  // Page tools (Find in Page, Print, DevTools, Capture)
   PAGE_FIND: 'browser:page-find',
   PAGE_FIND_STOP: 'browser:page-find-stop',
   PAGE_FIND_RESULT: 'browser:page-find-result',
   PAGE_PRINT: 'browser:page-print',
+  PAGE_SAVE_PDF: 'browser:page-save-pdf',
+  PAGE_CAPTURE_SCREENSHOT: 'browser:page-capture-screenshot',
   PAGE_DEVTOOLS: 'browser:page-devtools',
 
   // History & Bookmarks
@@ -96,6 +98,8 @@ export const IPC_CHANNELS = {
   DOWNLOAD_OPEN_FILE: 'download:open-file',
   DOWNLOAD_SHOW_IN_FOLDER: 'download:show-in-folder',
   DOWNLOAD_COMPUTE_CHECKSUM: 'download:compute-checksum',
+  DOWNLOAD_REFRESH_FILES: 'download:refresh-files',
+  DOWNLOAD_EXPORT_HISTORY: 'download:export-history',
 
   // Software Updates
   UPDATE_GET_STATE: 'update:get-state',
@@ -134,6 +138,8 @@ export interface CascadeApi {
   findInPage: (tabId: string, text: string, options?: { forward?: boolean; findNext?: boolean }) => Promise<void>
   stopFindInPage: (tabId: string) => Promise<void>
   printPage: (tabId: string) => Promise<void>
+  savePageAsPdf: (tabId: string) => Promise<string | null>
+  capturePageScreenshot: (tabId: string) => Promise<string | null>
   openDevTools: (tabId: string) => Promise<void>
 
   getHistory: () => Promise<HistoryEntry[]>
@@ -187,6 +193,8 @@ export interface CascadeApi {
   openDownloadedFile: (id: string) => Promise<boolean>
   showDownloadedInFolder: (id: string) => Promise<void>
   computeChecksum: (id: string, expectedHash?: string) => Promise<ChecksumResult>
+  refreshFilePresence: () => Promise<void>
+  exportDownloadHistory: (format: 'json' | 'csv') => Promise<string>
 
   getUpdateState: () => Promise<UpdateState>
   onUpdateStateChanged: (cb: (state: UpdateState) => void) => () => void

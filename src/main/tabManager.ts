@@ -265,6 +265,34 @@ export class TabManager {
     view?.webContents.print()
   }
 
+  async savePageAsPdf(tabId: string): Promise<{ filename: string; url: string; buffer: Buffer } | null> {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    const view = this.views.get(tabId)
+    if (!tab || !view) return null
+    const buffer = await view.webContents.printToPDF({ printBackground: true })
+    const safeTitle = (tab.title || 'page').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60)
+    return {
+      filename: `${safeTitle}.pdf`,
+      url: tab.url,
+      buffer
+    }
+  }
+
+  async capturePageScreenshot(
+    tabId: string
+  ): Promise<{ filename: string; url: string; buffer: Buffer } | null> {
+    const tab = this.tabs.find((t) => t.id === tabId)
+    const view = this.views.get(tabId)
+    if (!tab || !view) return null
+    const img = await view.webContents.capturePage()
+    const safeTitle = (tab.title || 'screenshot').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 60)
+    return {
+      filename: `${safeTitle}.png`,
+      url: tab.url,
+      buffer: img.toPNG()
+    }
+  }
+
   openDevTools(tabId: string): void {
     const view = this.views.get(tabId)
     if (view) {

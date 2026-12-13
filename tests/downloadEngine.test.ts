@@ -189,6 +189,16 @@ describe('DownloadEngine integration', () => {
     expect(moved).toBe(true)
     const stat = await fsp.stat(movedPath)
     expect(stat.size).toBe(payload.length)
+
+    // Deleting file on disk marks fileMissing = true on refresh
+    await fsp.unlink(movedPath)
+    await engine.refreshFilePresence()
+    const missingItem = engine.getSnapshot().items.find((i) => i.id === id)!
+    expect(missingItem.fileMissing).toBe(true)
+
+    // CSV export reflects deleted state
+    const csv = engine.exportHistory('csv')
+    expect(csv).toContain('"deleted"')
   })
 
   it('supports exactSavePath, duplicatePolicy overwrite, pause/resume, and persistence', async () => {

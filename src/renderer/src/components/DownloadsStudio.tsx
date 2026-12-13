@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
   Check,
   ChevronRight,
   Copy,
   Download,
   ExternalLink,
+  FileDown,
   FolderInput,
   FolderOpen,
   Gauge,
@@ -38,6 +39,7 @@ import type {
   DownloadEngineSnapshot,
   DownloadItemRecord,
   DownloadPriority,
+  DownloadSortMode,
   PostAction
 } from '../../../shared/types'
 import { CategoryIconBadge } from './CategoryBadge'
@@ -63,11 +65,13 @@ interface DownloadsStudioProps {
 
 export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, settings }) => {
   const [nav, setNav] = useState<NavFilter>('all')
+  const [sortMode, setSortMode] = useState<DownloadSortMode>('newest')
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [showGlobalCap, setShowGlobalCap] = useState(false)
   const [showAddModal, setShowAddModal] = useState(false)
   const [showBatchModal, setShowBatchModal] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Add URL modal state
   const [newUrl, setNewUrl] = useState('')
@@ -91,6 +95,10 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
   const [hashingId, setHashingId] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
 
+  useEffect(() => {
+    void window.cascade.refreshFilePresence()
+  }, [])
+
   const parsedBatchUrls = useMemo(() => extractUrlsFromText(batchRawText), [batchRawText])
 
   const counts = useMemo(() => {
@@ -112,7 +120,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return snapshot.items.filter((item) => {
+    const list = snapshot.items.filter((item) => {
       if (nav === 'active' && item.status !== 'downloading' && item.status !== 'queued') return false
       if (nav === 'scheduled' && item.status !== 'scheduled') return false
       if (nav === 'completed' && item.status !== 'completed') return false
@@ -127,9 +135,26 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
         item.category.toLowerCase().includes(q)
       )
     })
-  }, [snapshot.items, nav, search])
+
+    if (sortMode === 'oldest') {
+      return [...list].sort((a, b) => a.createdAt - b.createdAt)
+    }
+    if (sortMode === 'largest') {
+      return [...list].sort(
+        (a, b) => (b.totalBytes || b.downloadedBytes) - (a.totalBytes || a.downloadedBytes)
+      )
+    }
+    if (sortMode === 'name') {
+      return [...list].sort((a, b) => a.filename.localeCompare(b.filename))
+    }
+    return list
+  }, [snapshot.items, nav, search, sortMode])
 
   const groupedItems = useMemo(() => {
+    if (sortMode === 'largest' || sortMode === 'name') {
+      return filteredItems.length > 0 ? [{ label: 'Sorted Results', items: filteredItems }] : []
+    }
+
     const active: DownloadItemRecord[] = []
     const today: DownloadItemRecord[] = []
     const yesterday: DownloadItemRecord[] = []
@@ -152,14 +177,13 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
     if (yesterday.length) groups.push({ label: 'Yesterday', items: yesterday })
     if (older.length) groups.push({ label: 'Older', items: older })
     return groups
-  }, [filteredItems])
+  }, [filteredItems, sortMode])
 
   const selectedItem = useMemo(
     () => snapshot.items.find((d) => d.id === selectedId) ?? null,
     [snapshot.items, selectedId]
   )
 
-  // Paste URL anywhere on Downloads page to open Add dialog pre-filled
   const handleContainerPaste = (e: React.ClipboardEvent): void => {
     const targetTag = (e.target as HTMLElement).tagName
     if (targetTag === 'INPUT' || targetTag === 'TEXTAREA') return
@@ -194,38 +218,44 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
   const handleAddSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
+    if (isSubmitting) return
     const cleanUrl = newUrl.trim()
     if (!cleanUrl) return
 
-    let exactSavePath = newExactPath ?? undefined
-    if (!exactSavePath && settings.askSaveLocation) {
-      const fallbackName =
-        newFilename.trim() || cleanUrl.split('/').pop()?.split('?')[0] || 'download'
-      const picked = await window.cascade.pickSavePath(fallbackName)
-      if (!picked) return
-      exactSavePath = picked
+    setIsSubmitting(true)
+    try {
+      let exactSavePath = newExactPath ?? undefined
+      if (!exactSavePath && settings.askSaveLocation) {
+        const fallbackName =
+          newFilename.trim() || cleanUrl.split('/').pop()?.split('?')[0] || 'download'
+        const picked = await window.cascade.pickSavePath(fallbackName)
+        if (!picked) return
+        exactSavePath = picked
+      }
+
+      const scheduledAt =
+        newScheduleDelayMin > 0 ? Date.now() + newScheduleDelayMin * 60_000 : null
+
+      const id = await window.cascade.addDownload({
+        url: cleanUrl,
+        filename: newFilename.trim() || undefined,
+        exactSavePath,
+        priority: newPriority,
+        speedLimitBps: newLimitBps,
+        segments: newSegments,
+        scheduledAt,
+        postAction: newPostAction
+      })
+
+      setSelectedId(id)
+      setNewUrl('')
+      setNewFilename('')
+      setNewExactPath(null)
+      setNewScheduleDelayMin(0)
+      setShowAddModal(false)
+    } finally {
+      setIsSubmitting(false)
     }
-
-    const scheduledAt =
-      newScheduleDelayMin > 0 ? Date.now() + newScheduleDelayMin * 60_000 : null
-
-    const id = await window.cascade.addDownload({
-      url: cleanUrl,
-      filename: newFilename.trim() || undefined,
-      exactSavePath,
-      priority: newPriority,
-      speedLimitBps: newLimitBps,
-      segments: newSegments,
-      scheduledAt,
-      postAction: newPostAction
-    })
-
-    setSelectedId(id)
-    setNewUrl('')
-    setNewFilename('')
-    setNewExactPath(null)
-    setNewScheduleDelayMin(0)
-    setShowAddModal(false)
   }
 
   const handleBatchSubmit = async (e: React.FormEvent): Promise<void> => {
@@ -253,6 +283,17 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
     }
   }
 
+  const handleExportCsv = async (): Promise<void> => {
+    const csv = await window.cascade.exportDownloadHistory('csv')
+    const blob = new Blob([csv], { type: 'text/csv' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'cascade-downloads.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
   const copyText = async (key: string, value: string): Promise<void> => {
     await navigator.clipboard.writeText(value)
     setCopiedKey(key)
@@ -271,7 +312,9 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
       .join(' ')
   }, [snapshot.speedHistory])
 
-  const folderDisplayName = settings.folderRules.baseDir.split(/[/\\]/).filter(Boolean).pop() || 'Downloads'
+  const folderDisplayName =
+    settings.folderRules.baseDir.split(/[/\\]/).filter(Boolean).pop() || 'Downloads'
+  const isCompact = settings.uiDensity === 'compact'
 
   return (
     <div
@@ -279,16 +322,16 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
       onPaste={handleContainerPaste}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleDrop}
-      className="h-full flex overflow-hidden bg-slate-50 dark:bg-[#0b0f18] text-slate-900 dark:text-slate-100 outline-none"
+      className="h-full flex overflow-hidden surface-main text-slate-900 dark:text-slate-100 outline-none"
     >
       {/* Left Finder-Style Sidebar */}
-      <aside className="w-56 shrink-0 border-r border-slate-200/80 dark:border-white/[0.07] bg-slate-100/70 dark:bg-[#0e131f] flex flex-col justify-between select-none">
-        <div className="p-3 space-y-5 overflow-y-auto">
+      <aside className="w-60 shrink-0 border-r surface-sidebar flex flex-col justify-between select-none">
+        <div className="p-3.5 space-y-6 overflow-y-auto">
           <div>
-            <div className="px-2.5 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
               Library
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {(
                 [
                   ['all', 'All Downloads', counts.all],
@@ -301,24 +344,24 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                 <button
                   key={id}
                   onClick={() => setNav(id)}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
+                  className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition ${
                     nav === id
-                      ? 'bg-slate-900/10 dark:bg-white/10 font-semibold text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
+                      ? 'accent-soft font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   <span>{label}</span>
-                  <span className="tabular-nums text-[11px] text-slate-400">{count}</span>
+                  <span className="tabular-nums text-[11px] opacity-75">{count}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <div className="px-2.5 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            <div className="px-2.5 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400">
               File Types
             </div>
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               {(
                 [
                   ['videos', 'Videos', counts.videos],
@@ -332,24 +375,24 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                 <button
                   key={id}
                   onClick={() => setNav(id)}
-                  className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition ${
+                  className={`w-full px-3 py-2 rounded-lg text-xs flex items-center justify-between transition ${
                     nav === id
-                      ? 'bg-slate-900/10 dark:bg-white/10 font-semibold text-slate-900 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
+                      ? 'accent-soft font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
                   }`}
                 >
                   <span>{label}</span>
-                  <span className="tabular-nums text-[11px] text-slate-400">{count}</span>
+                  <span className="tabular-nums text-[11px] opacity-75">{count}</span>
                 </button>
               ))}
             </div>
           </div>
         </div>
 
-        {/* Bottom Quick Controls: Ask Where to Save + Focus Cap + Destination */}
-        <div className="p-3 border-t border-slate-200/80 dark:border-white/[0.07] space-y-2.5 text-xs">
+        {/* Bottom Quick Controls */}
+        <div className="p-3.5 border-t border-slate-200/80 dark:border-white/[0.1] space-y-3 text-xs">
           <label className="flex items-center justify-between gap-2 cursor-pointer px-1">
-            <span className="text-[11px] text-slate-600 dark:text-slate-300">
+            <span className="text-[11px] text-slate-700 dark:text-slate-200">
               Ask where to save
             </span>
             <input
@@ -363,7 +406,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
           </label>
 
           <label className="flex items-center justify-between gap-2 cursor-pointer px-1">
-            <span className="text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1">
+            <span className="text-[11px] text-slate-700 dark:text-slate-200 flex items-center gap-1">
               <Zap className="w-3 h-3 text-amber-500" />
               Focus cap ({formatSpeed(settings.focusModeLimitBps)})
             </span>
@@ -379,7 +422,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
           <button
             onClick={() => void window.cascade.openFolderPath(settings.folderRules.baseDir)}
-            className="w-full px-2.5 py-1.5 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300 transition"
+            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.09] flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-200 transition"
             title={settings.folderRules.baseDir}
           >
             <span className="flex items-center gap-1.5 truncate">
@@ -393,11 +436,11 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean, Quiet Header Toolbar */}
-        <header className="h-14 px-5 border-b border-slate-200/80 dark:border-white/[0.07] flex items-center justify-between gap-3 shrink-0 bg-white/70 dark:bg-[#0e131f]/70">
+        {/* Clean Header Toolbar */}
+        <header className="h-14 px-6 border-b border-slate-200/80 dark:border-white/[0.1] flex items-center justify-between gap-3 shrink-0 bg-white/70 dark:bg-[#0d121f]/90">
           <div className="flex items-baseline gap-3 min-w-0">
             <h1 className="text-base font-semibold tracking-tight">Downloads</h1>
-            <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums truncate">
+            <span className="text-xs text-slate-500 dark:text-slate-300 tabular-nums truncate">
               {snapshot.activeCount > 0
                 ? `${snapshot.activeCount} active · ${formatSpeed(snapshot.aggregateSpeedBps)}`
                 : `${snapshot.items.length} files · ${formatBytes(snapshot.totalDownloadedBytes)}`}
@@ -406,7 +449,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
           <div className="flex items-center gap-2">
             {/* Search */}
-            <div className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] w-56">
+            <div className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] w-52">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="text"
@@ -422,18 +465,31 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               )}
             </div>
 
-            {/* Quiet Bandwidth Cap Button + Mini Waveform */}
+            {/* Sort Selector */}
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as DownloadSortMode)}
+              className="hidden sm:block h-8 px-2 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#161e30] text-xs outline-none text-slate-700 dark:text-slate-200"
+              title="Sort downloads"
+            >
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="largest">Largest</option>
+              <option value="name">Name A–Z</option>
+            </select>
+
+            {/* Bandwidth Cap Button + Mini Waveform */}
             <div className="relative">
               <button
                 onClick={() => setShowGlobalCap((v) => !v)}
                 className={`h-8 px-2.5 rounded-lg border text-xs flex items-center gap-2 transition ${
                   snapshot.effectiveGlobalLimitBps
-                    ? 'border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                    : 'border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.1]'
                 }`}
                 title="Global Bandwidth Limit"
               >
-                <svg viewBox="0 0 84 22" className="w-14 h-4 hidden sm:block">
+                <svg viewBox="0 0 84 22" className="w-12 h-4 hidden lg:block">
                   <path
                     d={miniSparkPath}
                     fill="none"
@@ -463,11 +519,11 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               )}
             </div>
 
-            <div className="h-5 w-px bg-slate-200 dark:bg-white/10" />
+            <div className="h-5 w-px bg-slate-200 dark:bg-white/15" />
 
             <button
               onClick={() => setShowAddModal(true)}
-              className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium flex items-center gap-1.5 hover:opacity-90 transition"
+              className="h-8 px-3 rounded-lg accent-bg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add URL</span>
@@ -475,17 +531,27 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
             <button
               onClick={() => setShowBatchModal(true)}
-              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs font-medium flex items-center gap-1.5 transition"
+              className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-xs font-medium flex items-center gap-1.5 transition"
               title="Batch import multiple URLs"
             >
               <Layers className="w-3.5 h-3.5" />
               <span className="hidden lg:inline">Batch</span>
             </button>
 
+            {snapshot.items.length > 0 && (
+              <button
+                onClick={() => void handleExportCsv()}
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-xs text-slate-600 dark:text-slate-300 transition"
+                title="Export Download History (CSV)"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+              </button>
+            )}
+
             {snapshot.activeCount > 0 ? (
               <button
                 onClick={() => void window.cascade.pauseAllDownloads()}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs transition"
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-xs transition"
                 title="Pause All"
               >
                 <Pause className="w-3.5 h-3.5" />
@@ -494,7 +560,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               counts.paused > 0 && (
                 <button
                   onClick={() => void window.cascade.resumeAllDownloads()}
-                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs transition"
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-xs transition"
                   title="Resume All"
                 >
                   <Play className="w-3.5 h-3.5" />
@@ -505,7 +571,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
             {counts.completed > 0 && (
               <button
                 onClick={() => void window.cascade.clearCompletedDownloads()}
-                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-100 dark:hover:bg-white/[0.08] text-xs text-slate-500 transition"
+                className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.1] text-xs text-slate-500 dark:text-slate-300 transition"
                 title="Clear Finished from List"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -516,32 +582,34 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
         {/* Scrollable List + Optional Right Inspector */}
         <div className="flex-1 min-h-0 flex">
-          <div className="flex-1 overflow-y-auto px-5 py-3">
+          <div className="flex-1 overflow-y-auto px-6 py-5">
             {groupedItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center py-16 px-6 max-w-md mx-auto space-y-3">
-                <div className="w-11 h-11 rounded-2xl bg-slate-200/70 dark:bg-white/5 flex items-center justify-center text-slate-500">
+                <div className="w-12 h-12 rounded-2xl bg-slate-200/80 dark:bg-white/[0.07] flex items-center justify-center text-slate-500 dark:text-slate-300">
                   <Download className="w-5 h-5" />
                 </div>
-                <div className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                <div className="text-sm font-medium text-slate-800 dark:text-slate-100">
                   {snapshot.items.length === 0
                     ? 'No downloads yet'
                     : 'Nothing matches your current filter'}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Files you download while browsing appear here automatically. You can also paste a
-                  URL anywhere on this page (<span className="font-mono">Ctrl/Cmd + V</span>) or
-                  drag links directly onto this window.
+                  Files you download while browsing appear here automatically. Paste any URL
+                  anywhere here (<span className="font-mono">Ctrl/Cmd + V</span>) or drag links
+                  directly onto this window.
                 </p>
               </div>
             ) : (
-              <div className="space-y-5 max-w-4xl">
+              <div className="space-y-6 max-w-4xl">
                 {groupedItems.map((group) => (
                   <section key={group.label}>
-                    <h2 className="text-[11px] font-medium text-slate-400 dark:text-slate-500 px-2 pb-1.5">
+                    <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-400 px-2 pb-2">
                       {group.label}
                     </h2>
-                    <div className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] divide-y divide-slate-200/70 dark:divide-white/[0.06] overflow-hidden">
+                    <div className="rounded-xl border surface-card divide-y divide-slate-200/80 dark:divide-white/[0.08] overflow-hidden shadow-sm">
                       {group.items.map((item) => {
+                        const isDeleted =
+                          item.status === 'completed' && Boolean(item.fileMissing)
                         const pct =
                           item.totalBytes > 0
                             ? Math.min(
@@ -557,6 +625,9 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                         const metaParts: string[] = [getDomainLabel(item.url)]
                         if (item.status === 'completed') {
                           metaParts.push(formatBytes(item.totalBytes || item.downloadedBytes))
+                          if (isDeleted) {
+                            metaParts.push('Deleted')
+                          }
                         } else {
                           metaParts.push(
                             `${formatBytes(item.downloadedBytes)}${
@@ -587,21 +658,31 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                           <div
                             key={item.id}
                             onClick={() => setSelectedId(isSelected ? null : item.id)}
-                            className={`group px-4 py-3 flex items-center gap-3.5 cursor-pointer transition-colors ${
+                            className={`group px-4 ${
+                              isCompact ? 'py-2.5' : 'py-3.5'
+                            } flex items-center gap-3.5 cursor-pointer transition-colors ${
                               isSelected
-                                ? 'bg-sky-50/70 dark:bg-sky-500/[0.08]'
-                                : 'hover:bg-slate-50 dark:hover:bg-white/[0.025]'
+                                ? 'bg-sky-50/80 dark:bg-white/[0.08]'
+                                : 'hover:bg-slate-50 dark:hover:bg-white/[0.04]'
                             }`}
                           >
-                            <CategoryIconBadge category={item.category} size="sm" />
+                            <div className={isDeleted ? 'opacity-40 grayscale' : ''}>
+                              <CategoryIconBadge category={item.category} size="sm" />
+                            </div>
 
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2">
-                                <span className="text-[13px] font-medium text-slate-900 dark:text-slate-100 truncate">
+                                <span
+                                  className={`text-[13px] font-medium truncate ${
+                                    isDeleted
+                                      ? 'line-through text-slate-400 dark:text-slate-500'
+                                      : 'text-slate-900 dark:text-slate-100'
+                                  }`}
+                                >
                                   {item.filename}
                                 </span>
                                 {item.priority === 'high' && item.status !== 'completed' && (
-                                  <span className="text-[10px] font-medium text-rose-500">
+                                  <span className="text-[10px] font-semibold text-rose-500">
                                     High
                                   </span>
                                 )}
@@ -613,6 +694,14 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                                     <AlertCircle className="w-3 h-3" />
                                     {item.errorMessage}
                                   </span>
+                                ) : isDeleted ? (
+                                  <span>
+                                    {getDomainLabel(item.url)} ·{' '}
+                                    {formatBytes(item.totalBytes || item.downloadedBytes)} ·{' '}
+                                    <span className="text-rose-500 dark:text-rose-400">
+                                      Removed from disk
+                                    </span>
+                                  </span>
                                 ) : (
                                   metaParts.join(' · ')
                                 )}
@@ -620,34 +709,40 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
                               {item.status !== 'completed' && item.status !== 'cancelled' && (
                                 <div className="mt-2 flex items-center gap-2.5">
-                                  <div className="flex-1 h-[3px] rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                                  <div className="flex-1 h-[4px] rounded-full bg-slate-200 dark:bg-white/15 overflow-hidden">
                                     <div
                                       className={`h-full rounded-full transition-all duration-300 ${
                                         item.status === 'error'
                                           ? 'bg-rose-500'
                                           : item.status === 'paused' || isThrottled
                                             ? 'bg-amber-500'
-                                            : 'bg-sky-500'
+                                            : ''
                                       }`}
-                                      style={{ width: `${pct}%` }}
+                                      style={{
+                                        width: `${pct}%`,
+                                        backgroundColor:
+                                          item.status === 'downloading' && !isThrottled
+                                            ? 'var(--accent-primary)'
+                                            : undefined
+                                      }}
                                     />
                                   </div>
-                                  <span className="text-[10px] tabular-nums text-slate-400 w-7 text-right">
+                                  <span className="text-[10px] tabular-nums text-slate-500 dark:text-slate-300 w-8 text-right">
                                     {pct}%
                                   </span>
                                 </div>
                               )}
                             </div>
 
-                            {/* Quiet Action Buttons */}
+                            {/* Action Buttons */}
                             <div
-                              className="flex items-center gap-1 shrink-0"
+                              className="flex items-center gap-1.5 shrink-0"
                               onClick={(e) => e.stopPropagation()}
                             >
                               {item.status === 'downloading' && (
                                 <button
                                   onClick={() => void window.cascade.pauseDownload(item.id)}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
+                                  className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
                                   title="Pause"
                                 >
                                   <Pause className="w-3.5 h-3.5" />
@@ -676,20 +771,42 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                                 </button>
                               )}
 
-                              {item.status === 'completed' && (
+                              {item.status === 'completed' && !isDeleted && (
                                 <>
                                   <button
                                     onClick={() => void window.cascade.openDownloadedFile(item.id)}
-                                    className="px-2 py-1 rounded-md text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
+                                    className="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
                                   >
                                     Open
                                   </button>
                                   <button
-                                    onClick={() => void window.cascade.showDownloadedInFolder(item.id)}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
+                                    onClick={() =>
+                                      void window.cascade.showDownloadedInFolder(item.id)
+                                    }
+                                    className="p-1.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
                                     title="Show in Folder"
                                   >
                                     <FolderOpen className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
+
+                              {item.status === 'completed' && isDeleted && (
+                                <>
+                                  <button
+                                    onClick={() => void window.cascade.restartDownload(item.id)}
+                                    className="px-2.5 py-1 rounded-md text-[11px] font-medium text-sky-600 dark:text-sky-400 hover:bg-sky-500/15 flex items-center gap-1 transition"
+                                    title="Re-download file"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Re-download</span>
+                                  </button>
+                                  <button
+                                    onClick={() => void window.cascade.removeDownload(item.id)}
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 transition"
+                                    title="Remove from list"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
                                   </button>
                                 </>
                               )}
@@ -698,7 +815,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                                 onClick={() => setSelectedId(isSelected ? null : item.id)}
                                 className={`p-1.5 rounded-lg transition ${
                                   isSelected
-                                    ? 'text-sky-600 dark:text-sky-400 bg-sky-500/10'
+                                    ? 'accent-soft'
                                     : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
                                 }`}
                                 title="Inspect File Details"
@@ -720,13 +837,19 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
             )}
           </div>
 
-          {/* Right Slide-in Inspector (Finder/Transmit style) */}
+          {/* Right Slide-in Inspector */}
           {selectedItem && (
-            <aside className="w-80 shrink-0 border-l border-slate-200/80 dark:border-white/[0.07] bg-white/90 dark:bg-[#0e131f] overflow-y-auto p-4 space-y-4 text-xs">
+            <aside className="w-80 shrink-0 border-l surface-sidebar overflow-y-auto p-4 space-y-4 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-slate-400">Inspector</div>
-                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white break-words mt-0.5">
+                  <h3
+                    className={`text-sm font-semibold break-words mt-0.5 ${
+                      selectedItem.fileMissing
+                        ? 'line-through text-slate-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
                     {selectedItem.filename}
                   </h3>
                 </div>
@@ -738,12 +861,19 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                 </button>
               </div>
 
+              {selectedItem.fileMissing && (
+                <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-300 text-[11px]">
+                  This file was deleted or moved outside Cascade. Click Re-download to fetch it
+                  again.
+                </div>
+              )}
+
               {/* Priority & Speed Limit */}
               {selectedItem.status !== 'completed' && selectedItem.status !== 'cancelled' && (
-                <div className="space-y-3 pt-1 border-t border-slate-200/70 dark:border-white/[0.07]">
+                <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-white/[0.1]">
                   <div>
-                    <div className="text-[11px] font-medium text-slate-500 mb-1.5">Priority</div>
-                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-100 dark:bg-white/5">
+                    <div className="text-[11px] font-medium text-slate-400 mb-1.5">Priority</div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-slate-200/70 dark:bg-white/[0.06]">
                       {(['low', 'normal', 'high'] as const).map((p) => (
                         <button
                           key={p}
@@ -751,7 +881,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                           className={`py-1 rounded-md text-[11px] font-medium capitalize transition ${
                             selectedItem.priority === p
                               ? 'bg-white dark:bg-slate-800 shadow-sm text-slate-900 dark:text-white'
-                              : 'text-slate-500'
+                              : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
                           {p}
@@ -760,8 +890,8 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 mb-1.5">
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-medium text-slate-400">
                       <span className="flex items-center gap-1">
                         <Gauge className="w-3.5 h-3.5" />
                         Speed Cap
@@ -772,6 +902,25 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                           : 'Unlimited'}
                       </span>
                     </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={20480}
+                      step={64}
+                      value={
+                        selectedItem.speedLimitBps
+                          ? Math.min(20480, Math.round(selectedItem.speedLimitBps / 1024))
+                          : 0
+                      }
+                      onChange={(e) => {
+                        const kb = Number(e.target.value)
+                        void window.cascade.setFileSpeedLimit(
+                          selectedItem.id,
+                          kb <= 0 ? null : kb * 1024
+                        )
+                      }}
+                      className="w-full accent-amber-500 cursor-pointer h-1.5"
+                    />
                     <div className="grid grid-cols-3 gap-1">
                       {SPEED_PRESETS_BPS.map((preset) => (
                         <button
@@ -782,7 +931,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                           className={`py-1 rounded-md text-[10px] font-medium transition ${
                             selectedItem.speedLimitBps === preset.bps
                               ? 'bg-amber-500 text-white'
-                              : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+                              : 'bg-slate-200/70 dark:bg-white/[0.06] hover:bg-slate-300/70 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
                           }`}
                         >
                           {preset.label}
@@ -794,9 +943,9 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               )}
 
               {/* Source & Path */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
+              <div className="space-y-2.5 pt-2 border-t border-slate-200/80 dark:border-white/[0.1]">
                 <div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
                     <span>Source URL</span>
                     <button
                       onClick={() => void copyText('url', selectedItem.url)}
@@ -810,13 +959,13 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                       <span>{copiedKey === 'url' ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-100 dark:bg-white/[0.04] font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all max-h-20 overflow-y-auto">
+                  <div className="p-2 rounded-lg border surface-card font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all max-h-20 overflow-y-auto">
                     {selectedItem.url}
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
                     <span>Local File</span>
                     <button
                       onClick={() => void copyText('path', selectedItem.savePath)}
@@ -826,7 +975,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                       <span>{copiedKey === 'path' ? 'Copied' : 'Copy'}</span>
                     </button>
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-100 dark:bg-white/[0.04] font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all">
+                  <div className="p-2 rounded-lg border surface-card font-mono text-[10px] text-slate-600 dark:text-slate-300 break-all">
                     {selectedItem.savePath}
                   </div>
                 </div>
@@ -834,8 +983,8 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
               {/* Segments Map */}
               {selectedItem.segments.length > 1 && (
-                <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
-                  <div className="text-[11px] text-slate-500">
+                <div className="space-y-1.5 pt-2 border-t border-slate-200/80 dark:border-white/[0.1]">
+                  <div className="text-[11px] text-slate-400">
                     Connections ({selectedItem.segments.length})
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
@@ -845,16 +994,19 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                       return (
                         <div
                           key={seg.index}
-                          className="p-1.5 rounded-md bg-slate-100 dark:bg-white/[0.04] space-y-1"
+                          className="p-1.5 rounded-md border surface-card space-y-1"
                         >
-                          <div className="flex justify-between text-[9px] font-mono text-slate-500">
+                          <div className="flex justify-between text-[9px] font-mono text-slate-400">
                             <span>#{seg.index + 1}</span>
                             <span>{spct}%</span>
                           </div>
-                          <div className="h-1 rounded-full bg-slate-200 dark:bg-white/10 overflow-hidden">
+                          <div className="h-1 rounded-full bg-slate-200 dark:bg-white/15 overflow-hidden">
                             <div
-                              className="h-full bg-sky-500 rounded-full"
-                              style={{ width: `${spct}%` }}
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${spct}%`,
+                                backgroundColor: 'var(--accent-primary)'
+                              }}
                             />
                           </div>
                         </div>
@@ -865,8 +1017,8 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               )}
 
               {/* Checksum Verifier */}
-              {selectedItem.status === 'completed' && (
-                <div className="space-y-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
+              {selectedItem.status === 'completed' && !selectedItem.fileMissing && (
+                <div className="space-y-2 pt-2 border-t border-slate-200/80 dark:border-white/[0.1]">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
@@ -887,7 +1039,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                     value={expectedHash}
                     onChange={(e) => setExpectedHash(e.target.value)}
                     placeholder="Paste SHA-256, MD5, SHA-1, or SHA-512..."
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04] font-mono text-[10px] outline-none"
+                    className="w-full px-2.5 py-1.5 rounded-lg border surface-card font-mono text-[10px] outline-none"
                   />
 
                   {hashMatches[selectedItem.id] !== undefined && (
@@ -930,11 +1082,11 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               )}
 
               {/* Footer Actions */}
-              <div className="space-y-1.5 pt-2 border-t border-slate-200/70 dark:border-white/[0.07]">
-                {selectedItem.status === 'completed' && (
+              <div className="space-y-1.5 pt-2 border-t border-slate-200/80 dark:border-white/[0.1]">
+                {selectedItem.status === 'completed' && !selectedItem.fileMissing && (
                   <button
                     onClick={() => void window.cascade.moveDownloadedFile(selectedItem.id)}
-                    className="w-full py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 flex items-center gap-2 font-medium"
+                    className="w-full py-1.5 px-2.5 rounded-lg border surface-card hover:bg-slate-100 dark:hover:bg-white/[0.07] flex items-center gap-2 font-medium"
                   >
                     <FolderInput className="w-3.5 h-3.5 text-slate-400" />
                     <span>Move / Rename File...</span>
@@ -943,7 +1095,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
                 <button
                   onClick={() => void window.cascade.restartDownload(selectedItem.id)}
-                  className="w-full py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 flex items-center gap-2 font-medium"
+                  className="w-full py-1.5 px-2.5 rounded-lg border surface-card hover:bg-slate-100 dark:hover:bg-white/[0.07] flex items-center gap-2 font-medium"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-400" />
                   <span>Re-download from Scratch</span>
@@ -955,19 +1107,21 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                       void window.cascade.removeDownload(selectedItem.id)
                       setSelectedId(null)
                     }}
-                    className="py-1.5 px-2.5 rounded-lg border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 font-medium"
+                    className="py-1.5 px-2.5 rounded-lg border surface-card hover:bg-slate-100 dark:hover:bg-white/[0.07] text-slate-600 dark:text-slate-300 font-medium"
                   >
                     Remove
                   </button>
-                  <button
-                    onClick={() => {
-                      void window.cascade.deleteFromDisk(selectedItem.id)
-                      setSelectedId(null)
-                    }}
-                    className="py-1.5 px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 font-medium"
-                  >
-                    Delete File
-                  </button>
+                  {!selectedItem.fileMissing && (
+                    <button
+                      onClick={() => {
+                        void window.cascade.deleteFromDisk(selectedItem.id)
+                        setSelectedId(null)
+                      }}
+                      className="py-1.5 px-2.5 rounded-lg bg-rose-500/12 hover:bg-rose-500/20 text-rose-600 dark:text-rose-300 font-medium"
+                    >
+                      Delete File
+                    </button>
+                  )}
                 </div>
               </div>
             </aside>
@@ -977,10 +1131,10 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
       {/* Add Single URL Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
           <form
-            onSubmit={handleAddSubmit}
-            className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141926] p-5 w-full max-w-lg shadow-2xl space-y-4"
+            onSubmit={(e) => void handleAddSubmit(e)}
+            className="rounded-2xl border surface-card p-5 w-full max-w-lg shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Add Download</h2>
@@ -1005,7 +1159,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   value={newUrl}
                   onChange={(e) => setNewUrl(e.target.value)}
                   placeholder="https://example.com/file.zip"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] outline-none focus:ring-2 focus:ring-sky-500"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] outline-none focus:ring-2 focus:ring-sky-500"
                 />
               </div>
 
@@ -1019,7 +1173,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                     value={newFilename}
                     onChange={(e) => setNewFilename(e.target.value)}
                     placeholder="Auto-detected"
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] outline-none"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] outline-none"
                   />
                 </div>
 
@@ -1030,9 +1184,13 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   <button
                     type="button"
                     onClick={() => void handlePickCustomSavePath()}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] text-left truncate text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] text-left truncate text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.09]"
                   >
-                    {newExactPath ? newExactPath : settings.askSaveLocation ? 'Will ask on start...' : 'Auto-sorted folder (Choose...)'}
+                    {newExactPath
+                      ? newExactPath
+                      : settings.askSaveLocation
+                        ? 'Will ask on start...'
+                        : 'Auto-sorted folder (Choose...)'}
                   </button>
                 </div>
               </div>
@@ -1045,7 +1203,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   <select
                     value={newPriority}
                     onChange={(e) => setNewPriority(e.target.value as DownloadPriority)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value="high">High</option>
                     <option value="normal">Normal</option>
@@ -1060,7 +1218,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   <select
                     value={newSegments}
                     onChange={(e) => setNewSegments(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value={1}>1 stream</option>
                     <option value={4}>4 segments</option>
@@ -1079,7 +1237,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                       const v = Number(e.target.value)
                       setNewLimitBps(v > 0 ? v : null)
                     }}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value={0}>Unlimited</option>
                     <option value={250 * 1024}>250 KB/s</option>
@@ -1098,7 +1256,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   <select
                     value={newScheduleDelayMin}
                     onChange={(e) => setNewScheduleDelayMin(Number(e.target.value))}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value={0}>Start immediately</option>
                     <option value={1}>In 1 minute</option>
@@ -1114,7 +1272,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   <select
                     value={newPostAction}
                     onChange={(e) => setNewPostAction(e.target.value as PostAction)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value="notify">Notify me</option>
                     <option value="open">Open file</option>
@@ -1129,15 +1287,16 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-medium"
+                className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 text-xs font-medium"
               >
                 Cancel
               </button>
               <button
+                disabled={isSubmitting}
                 type="submit"
-                className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold"
+                className="px-4 py-1.5 rounded-lg accent-bg text-xs font-semibold disabled:opacity-50"
               >
-                Download
+                {isSubmitting ? 'Starting...' : 'Download'}
               </button>
             </div>
           </form>
@@ -1146,10 +1305,10 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
 
       {/* Batch Import Modal */}
       {showBatchModal && (
-        <div className="fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center p-4">
           <form
             onSubmit={handleBatchSubmit}
-            className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141926] p-5 w-full max-w-lg shadow-2xl space-y-4"
+            className="rounded-2xl border surface-card p-5 w-full max-w-lg shadow-2xl space-y-4"
           >
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Batch URL Import</h2>
@@ -1173,7 +1332,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                   value={batchRawText}
                   onChange={(e) => setBatchRawText(e.target.value)}
                   placeholder="https://example.com/part1.zip&#10;https://example.com/part2.zip"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.04] font-mono text-[11px] outline-none focus:ring-2 focus:ring-sky-500"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/[0.05] font-mono text-[11px] outline-none focus:ring-2 focus:ring-sky-500"
                 />
               </div>
 
@@ -1181,7 +1340,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                 <select
                   value={batchPriority}
                   onChange={(e) => setBatchPriority(e.target.value as DownloadPriority)}
-                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                 >
                   <option value="high">High priority</option>
                   <option value="normal">Normal priority</option>
@@ -1190,7 +1349,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                 <select
                   value={batchSegments}
                   onChange={(e) => setBatchSegments(Number(e.target.value))}
-                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                 >
                   <option value={1}>1 stream</option>
                   <option value={4}>4 segments</option>
@@ -1202,7 +1361,7 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
                     const v = Number(e.target.value)
                     setBatchLimitBps(v > 0 ? v : null)
                   }}
-                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#1a2030] outline-none"
+                  className="px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                 >
                   <option value={0}>Unlimited cap</option>
                   <option value={500 * 1024}>500 KB/s</option>
@@ -1216,14 +1375,14 @@ export const DownloadsStudio: React.FC<DownloadsStudioProps> = ({ snapshot, sett
               <button
                 type="button"
                 onClick={() => setShowBatchModal(false)}
-                className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 text-xs font-medium"
+                className="px-3.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 text-xs font-medium"
               >
                 Cancel
               </button>
               <button
                 disabled={parsedBatchUrls.length === 0}
                 type="submit"
-                className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold disabled:opacity-40"
+                className="px-4 py-1.5 rounded-lg accent-bg text-xs font-semibold disabled:opacity-40"
               >
                 Queue {parsedBatchUrls.length} Files
               </button>

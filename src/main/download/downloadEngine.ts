@@ -62,6 +62,7 @@ export class DownloadEngine {
   private speedHistory: number[] = Array(60).fill(0)
   private tickTimer: NodeJS.Timeout | null = null
   private schedulerTimer: NodeJS.Timeout | null = null
+  private presenceCounter = 0
 
   constructor(store: CascadeStore, hooks: DownloadEngineHooks) {
     this.store = store
@@ -69,6 +70,7 @@ export class DownloadEngine {
     this.items = store.getState().downloads.map((d) => ({ ...d }))
     this.globalBucket = new TokenBucket(this.computeEffectiveGlobalLimit())
     this.startTimers()
+    void this.refreshFilePresence()
   }
 
   private startTimers(): void {
@@ -79,6 +81,10 @@ export class DownloadEngine {
     this.schedulerTimer = setInterval(() => {
       this.refreshEffectiveGlobalLimit()
       this.checkScheduledDownloads()
+      this.presenceCounter++
+      if (this.presenceCounter % 4 === 0) {
+        void this.refreshFilePresence()
+      }
     }, 1000)
   }
 
@@ -305,6 +311,11 @@ export class DownloadEngine {
   async moveDownloadedFile(id: string, targetPath: string): Promise<boolean> {
     const item = this.items.find((d) => d.id === id)
     if (!item || item.status !== 'completed') return false
+    if (!(await this.fileExists(item.savePath))) {
+      item.fileMissing = true
+      this.emitSnapshot()
+      return false
+    }
     await fsp.mkdir(path.dirname(targetPath), { recursive: true })
     try {
       await fsp.rename(item.savePath, targetPath)
@@ -314,8 +325,106 @@ export class DownloadEngine {
     }
     item.savePath = targetPath
     item.filename = path.basename(targetPath)
+    item.fileMissing = false
     this.emitSnapshot()
     return true
+  }
+
+  async refreshFilePresence(): Promise<void> {
+    let changed = false
+    for (const item of this.items) {
+      if (item.status === 'completed') {
+        const exists = await this.fileExists(item.savePath)
+        const missing = !exists
+        if (Boolean(item.fileMissing) !== missing) {
+          item.fileMissing = missing
+          changed = true
+        }
+      }
+    }
+    if (changed) {
+      this.emitSnapshot()
+    }
+  }
+
+  markFileMissing(id: string): void {
+    const item = this.items.find((d) => d.id === id)
+    if (!item || item.fileMissing) return
+    item.fileMissing = true
+    this.emitSnapshot()
+  }
+
+  async recordLocalArtifact(options: {
+    url: string
+    filename: string
+    buffer: Buffer
+    mimeType: string
+  }): Promise<string> {
+    const settings = this.store.getSettings()
+    const cleanName = this.sanitizeFilename(options.filename)
+    const category = categorizeFile(cleanName, options.mimeType)
+    const dir = settings.folderRules.enabled
+      ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
+      : settings.folderRules.baseDir
+    await fsp.mkdir(dir, { recursive: true })
+    const savePath = await this.resolveUniquePath(dir, cleanName)
+    await fsp.writeFile(savePath, options.buffer)
+
+    const id = crypto.randomUUID()
+    const now = Date.now()
+    const record: DownloadItemRecord = {
+      id,
+      url: options.url,
+      finalUrl: options.url,
+      filename: path.basename(savePath),
+      savePath,
+      tempPath: savePath,
+      mimeType: options.mimeType,
+      category,
+      totalBytes: options.buffer.length,
+      downloadedBytes: options.buffer.length,
+      speedBps: 0,
+      etaSeconds: null,
+      status: 'completed',
+      priority: 'normal',
+      speedLimitBps: null,
+      segmentsRequested: 1,
+      segmentsActual: 1,
+      segments: [],
+      supportsRange: false,
+      scheduledAt: null,
+      postAction: settings.defaultPostAction,
+      createdAt: now,
+      completedAt: now,
+      fileMissing: false,
+      engineMode: 'custom'
+    }
+    this.items.unshift(record)
+    this.emitSnapshot()
+    this.hooks.onStarted?.({ ...record, segments: [] })
+    void this.onDownloadCompleted(record)
+    return savePath
+  }
+
+  exportHistory(format: 'json' | 'csv'): string {
+    if (format === 'json') {
+      return JSON.stringify(this.items, null, 2)
+    }
+    const header = 'Filename,Status,Category,Bytes,URL,SavePath,CreatedAt,CompletedAt'
+    const esc = (v: string): string => `"${v.replace(/"/g, '""')}"`
+    const rows = this.items.map((d) =>
+      [
+        esc(d.filename),
+        esc(d.fileMissing ? 'deleted' : d.status),
+        esc(d.category),
+        String(d.totalBytes || d.downloadedBytes),
+        esc(d.url),
+        esc(d.savePath),
+        new Date(d.createdAt).toISOString(),
+        d.completedAt ? new Date(d.completedAt).toISOString() : ''
+      ].join(',')
+    )
+    return [header, ...rows].join('\n')
   }
 
   async attachElectronFallback(item: Electron.DownloadItem, exactSavePath?: string): Promise<string> {
@@ -549,6 +658,7 @@ export class DownloadEngine {
     item.checksumMd5 = undefined
     item.checksumSha1 = undefined
     item.checksumSha512 = undefined
+    item.fileMissing = false
     item.errorMessage = undefined
     item.status = 'queued'
     this.retryCounts.delete(id)
@@ -766,6 +876,7 @@ export class DownloadEngine {
 
       await this.finalizeTempFile(item)
       item.status = 'completed'
+      item.fileMissing = false
       item.speedBps = 0
       item.etaSeconds = null
       item.completedAt = Date.now()

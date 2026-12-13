@@ -30,11 +30,13 @@ import type {
   BrowserSnapshot,
   DuplicatePolicy,
   FileCategory,
+  FontScale,
   PostAction,
   ProxyMode,
   SearchEngine,
   SitePermissionPolicy,
   StartupBehavior,
+  SurfaceStyle,
   ThemeMode,
   UiDensity,
   UpdateState,
@@ -145,7 +147,7 @@ const ToggleRow: React.FC<{
       type="button"
       onClick={() => onChange(!checked)}
       className={`w-10 h-5 rounded-full p-0.5 transition-colors duration-200 shrink-0 ${
-        checked ? 'bg-sky-500' : 'bg-slate-900/15 dark:bg-white/15'
+        checked ? 'accent-bg' : 'bg-slate-900/15 dark:bg-white/15'
       }`}
       aria-pressed={checked}
     >
@@ -237,12 +239,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
   }, [settings.folderRules])
 
   return (
-    <div className="h-full overflow-hidden bg-slate-50 dark:bg-[#0b0f18] flex">
+    <div className="h-full overflow-hidden surface-main flex">
       {/* Sidebar */}
-      <aside className="w-64 shrink-0 border-r border-slate-200/80 dark:border-white/[0.07] bg-slate-100/70 dark:bg-[#0e131f] p-4 flex flex-col gap-3">
+      <aside className="w-64 shrink-0 border-r surface-sidebar p-4 flex flex-col gap-3">
         <div>
           <h1 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-sky-500" />
+            <Sliders className="w-4 h-4" style={{ color: 'var(--accent-primary)' }} />
             <span>Settings</span>
           </h1>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -250,7 +252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
           </p>
         </div>
 
-        <div className="flex items-center gap-2 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.04]">
+        <div className="flex items-center gap-2 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06]">
           <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           <input
             type="text"
@@ -271,7 +273,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
           />
         </div>
 
-        <nav className="flex-1 space-y-0.5 overflow-y-auto">
+        <nav className="flex-1 space-y-1 overflow-y-auto">
           {visibleSections.map(({ id, label, icon: Icon }) => {
             const active = activeSection === id
             return (
@@ -280,8 +282,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 onClick={() => setActiveSection(id)}
                 className={`w-full px-3 py-2 rounded-lg flex items-center gap-2.5 text-xs font-medium transition ${
                   active
-                    ? 'bg-slate-900/10 dark:bg-white/10 text-slate-900 dark:text-white font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-900/5 dark:hover:bg-white/5'
+                    ? 'accent-soft font-semibold'
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-white/[0.06]'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -303,7 +305,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
         <div className="max-w-3xl space-y-5">
           {activeSection === 'general' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
+              <section className="rounded-xl border surface-card p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Search Engine
                 </h2>
@@ -315,7 +317,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.searchEngine}
                       onChange={(e) => update({ searchEngine: e.target.value as SearchEngine })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="google">Google (Default)</option>
                       <option value="duckduckgo">DuckDuckGo</option>
@@ -337,14 +339,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         value={settings.customSearchUrl}
                         onChange={(e) => update({ customSearchUrl: e.target.value })}
                         placeholder="https://kagi.com/search?q=%s"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none font-mono text-[11px]"
                       />
                     </div>
                   )}
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
+              <section className="rounded-xl border surface-card p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Startup, Homepage &amp; Page Defaults
                 </h2>
@@ -358,7 +360,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       onChange={(e) =>
                         update({ startupBehavior: e.target.value as StartupBehavior })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="newtab">New Tab Page</option>
                       <option value="restore">Restore Last Session</option>
@@ -376,7 +378,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       value={settings.homepageUrl}
                       onChange={(e) => update({ homepageUrl: e.target.value })}
                       placeholder="https://www.google.com"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     />
                   </div>
 
@@ -387,7 +389,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.defaultZoomPercent}
                       onChange={(e) => update({ defaultZoomPercent: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       {[75, 80, 90, 100, 110, 125, 150].map((pct) => (
                         <option key={pct} value={pct}>
@@ -418,9 +420,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
           {activeSection === 'appearance' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
+              <section className="rounded-xl border surface-card p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Theme &amp; Accent Palette
+                  Theme, Surface &amp; Accent Palette
                 </h2>
                 <div className="grid grid-cols-3 gap-2">
                   {(
@@ -437,8 +439,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         onClick={() => update({ theme: id as ThemeMode })}
                         className={`p-3 rounded-xl flex items-center gap-2 text-xs font-medium transition ${
                           active
-                            ? 'bg-sky-500 text-white shadow-sm'
-                            : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
+                            ? 'accent-bg shadow-sm'
+                            : 'bg-slate-100 dark:bg-white/[0.06] hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
                         }`}
                       >
                         <Icon className="w-4 h-4" />
@@ -450,7 +452,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
                 <div className="space-y-2 pt-1">
                   <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Download Pill Accent Color
+                    Accent Color (Applies Across Buttons, Toggles, Progress &amp; Navigation)
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                     {ACCENT_OPTIONS.map((opt) => {
@@ -459,10 +461,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         <button
                           key={opt.id}
                           onClick={() => update({ accentTheme: opt.id })}
-                          className={`p-2 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1.5 transition ${
+                          className={`p-2.5 rounded-xl text-[11px] font-medium flex flex-col items-center gap-1.5 transition ${
                             active
-                              ? 'ring-2 ring-sky-500 bg-slate-100 dark:bg-slate-800'
-                              : 'bg-slate-50 dark:bg-white/5 hover:bg-slate-100'
+                              ? 'accent-soft ring-2 ring-current'
+                              : 'bg-slate-50 dark:bg-white/[0.05] hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200'
                           }`}
                         >
                           <span className={`w-6 h-6 rounded-full bg-gradient-to-r ${opt.swatch}`} />
@@ -472,9 +474,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     })}
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Surface Style
+                    </label>
+                    <select
+                      value={settings.surfaceStyle}
+                      onChange={(e) => update({ surfaceStyle: e.target.value as SurfaceStyle })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
+                    >
+                      <option value="frosted">Frosted Glass (Default)</option>
+                      <option value="vivid">Vivid Ambient Glow</option>
+                      <option value="solid">Crisp Matte Solid</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Interface Text Size
+                    </label>
+                    <select
+                      value={settings.fontScale}
+                      onChange={(e) => update({ fontScale: e.target.value as FontScale })}
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
+                    >
+                      <option value="small">Compact (90%)</option>
+                      <option value="default">Default (100%)</option>
+                      <option value="large">Large (110%)</option>
+                    </select>
+                  </div>
+                </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+              <section className="rounded-xl border surface-card p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <div className="pb-2 flex items-center justify-between text-xs">
                   <div>
                     <div className="font-semibold text-slate-800 dark:text-slate-100">
@@ -487,7 +521,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                   <select
                     value={settings.uiDensity}
                     onChange={(e) => update({ uiDensity: e.target.value as UiDensity })}
-                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value="comfortable">Comfortable</option>
                     <option value="compact">Compact</option>
@@ -530,7 +564,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
           {activeSection === 'privacy' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+              <section className="rounded-xl border surface-card p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <div className="flex items-center justify-between pb-2">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -583,7 +617,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 />
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-4 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Site Permissions &amp; User-Agent
                 </h2>
@@ -597,7 +631,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       onChange={(e) =>
                         update({ sitePermissionDefault: e.target.value as SitePermissionPolicy })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="ask">Ask every time (Recommended)</option>
                       <option value="block">Block all automatically</option>
@@ -612,7 +646,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.userAgentMode}
                       onChange={(e) => update({ userAgentMode: e.target.value as UserAgentMode })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="default">Default (Cascade / Chromium)</option>
                       <option value="chrome">Standard Google Chrome Compatibility</option>
@@ -627,12 +661,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     value={settings.customUserAgent}
                     onChange={(e) => update({ customUserAgent: e.target.value })}
                     placeholder="Mozilla/5.0 ..."
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none font-mono text-[11px]"
                   />
                 )}
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3">
+              <section className="rounded-xl border surface-card p-5 space-y-3">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Clear Browsing Data
                 </h2>
@@ -683,7 +717,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
           )}
 
           {activeSection === 'performance' && (
-            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
+            <section className="rounded-xl border surface-card p-5 space-y-4">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Cpu className="w-4 h-4 text-sky-500" />
                 Memory, Audio &amp; Tab Suspension
@@ -702,7 +736,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                   <select
                     value={settings.tabSuspendMinutes}
                     onChange={(e) => update({ tabSuspendMinutes: Number(e.target.value) })}
-                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value={1}>After 1 minute</option>
                     <option value={3}>After 3 minutes</option>
@@ -753,7 +787,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
           {activeSection === 'downloads' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4">
+              <section className="rounded-xl border surface-card p-5 space-y-4">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Download Location &amp; Save Behavior
                 </h2>
@@ -806,7 +840,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       onChange={(e) =>
                         update({ duplicatePolicy: e.target.value as DuplicatePolicy })
                       }
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="rename">Auto-rename (file (1).zip)</option>
                       <option value="overwrite">Overwrite existing file</option>
@@ -815,7 +849,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
+              <section className="rounded-xl border surface-card p-5 space-y-2 divide-y divide-slate-200/70 dark:divide-white/[0.06]">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white pb-1">
                   Chrome-Style Download Popups &amp; Alerts
                 </h2>
@@ -842,7 +876,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       onChange={(e) =>
                         update({ downloadPopupDurationSec: Number(e.target.value) })
                       }
-                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={3}>3 seconds</option>
                       <option value={6}>6 seconds (Default)</option>
@@ -867,7 +901,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 />
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3">
+              <section className="rounded-xl border surface-card p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -943,7 +977,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
           {activeSection === 'engine' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-4 text-xs">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                     Bandwidth Throttling &amp; Focus Mode
@@ -998,7 +1032,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         const v = Number(e.target.value)
                         update({ defaultFileSpeedLimitBps: v > 0 ? v : null })
                       }}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={0}>Unlimited (Default)</option>
                       <option value={250 * 1024}>250 KB/s</option>
@@ -1016,7 +1050,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.focusModeLimitBps}
                       onChange={(e) => update({ focusModeLimitBps: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={250 * 1024}>250 KB/s</option>
                       <option value={500 * 1024}>500 KB/s</option>
@@ -1027,7 +1061,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-3 text-xs">
                 <ToggleRow
                   title="Scheduled Quiet Hours Bandwidth Cap"
                   description="Automatically cap total download speed during work/gaming hours, then unlock afterward."
@@ -1044,7 +1078,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         type="time"
                         value={settings.quietHoursStart}
                         onChange={(e) => update({ quietHoursStart: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236]"
                       />
                     </div>
                     <div>
@@ -1055,7 +1089,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                         type="time"
                         value={settings.quietHoursEnd}
                         onChange={(e) => update({ quietHoursEnd: e.target.value })}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236]"
                       />
                     </div>
                     <div>
@@ -1065,7 +1099,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       <select
                         value={settings.quietHoursLimitBps}
                         onChange={(e) => update({ quietHoursLimitBps: Number(e.target.value) })}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c]"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236]"
                       >
                         <option value={250 * 1024}>250 KB/s</option>
                         <option value={500 * 1024}>500 KB/s</option>
@@ -1077,7 +1111,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 )}
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-4 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Concurrency, Retries &amp; Verification
                 </h2>
@@ -1092,7 +1126,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       onChange={(e) =>
                         update({ maxConcurrentDownloads: Number(e.target.value) })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       {[1, 2, 3, 4, 5, 6, 8, 10].map((n) => (
                         <option key={n} value={n}>
@@ -1109,7 +1143,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.defaultSegments}
                       onChange={(e) => update({ defaultSegments: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={1}>1 stream</option>
                       <option value={2}>2 segments</option>
@@ -1126,7 +1160,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.maxRedirects}
                       onChange={(e) => update({ maxRedirects: Number(e.target.value) })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={5}>5 redirects</option>
                       <option value={10}>10 redirects (Default)</option>
@@ -1143,7 +1177,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.requestTimeoutSec}
                       onChange={(e) => update({ requestTimeoutSec: Number(e.target.value) })}
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={15}>15s</option>
                       <option value={30}>30s</option>
@@ -1159,7 +1193,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.autoRetryCount}
                       onChange={(e) => update({ autoRetryCount: Number(e.target.value) })}
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={0}>0</option>
                       <option value={1}>1</option>
@@ -1176,7 +1210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.autoRetryDelaySec}
                       onChange={(e) => update({ autoRetryDelaySec: Number(e.target.value) })}
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value={2}>2s</option>
                       <option value={5}>5s</option>
@@ -1192,7 +1226,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                     <select
                       value={settings.defaultPostAction}
                       onChange={(e) => update({ defaultPostAction: e.target.value as PostAction })}
-                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                      className="w-full px-2.5 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                     >
                       <option value="notify">Notify</option>
                       <option value="open">Open File</option>
@@ -1210,7 +1244,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 />
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-3 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Network Proxy
                 </h2>
@@ -1218,7 +1252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                   <select
                     value={settings.proxyMode}
                     onChange={(e) => update({ proxyMode: e.target.value as ProxyMode })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none"
                   >
                     <option value="system">Use System Proxy (Default)</option>
                     <option value="direct">Direct Connection (No Proxy)</option>
@@ -1231,7 +1265,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                       value={settings.proxyServer}
                       onChange={(e) => update({ proxyServer: e.target.value })}
                       placeholder="socks5://127.0.0.1:1080 or http://127.0.0.1:8080"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#181e2c] outline-none font-mono text-[11px]"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-[#1a2236] outline-none font-mono text-[11px]"
                     />
                   )}
                 </div>
@@ -1240,7 +1274,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
           )}
 
           {activeSection === 'shortcuts' && (
-            <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-3 text-xs">
+            <section className="rounded-xl border surface-card p-5 space-y-3 text-xs">
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
                 <Keyboard className="w-4 h-4 text-sky-500" />
                 Complete Keyboard Shortcuts
@@ -1279,7 +1313,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
 
           {activeSection === 'about' && (
             <>
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-4 text-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1402,7 +1436,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ browser, updateState
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200/80 dark:border-white/[0.07] bg-white dark:bg-[#111622] p-5 space-y-4 text-xs">
+              <section className="rounded-xl border surface-card p-5 space-y-4 text-xs">
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
                   Backup, Export &amp; Runtime Info
                 </h2>

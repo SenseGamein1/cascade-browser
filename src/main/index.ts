@@ -31,6 +31,8 @@ let downloadEngine: DownloadEngine
 let updateManager: UpdateManager
 const tabManagers = new Map<number, TabManager>()
 const configuredSessions = new Set<Electron.Session>()
+const recentDownloadUrls = new Map<string, number>()
+let saveDialogQueue: Promise<unknown> = Promise.resolve()
 let blockedCount = 0
 
 const CHROME_UA =
@@ -374,6 +376,24 @@ function setupSessionInterceptors(ses: Electron.Session): void {
     const mimeType = item.getMimeType()
     const referrer = webContents?.getURL()
     const userAgent = webContents?.getUserAgent()
+    const isHttp = url.startsWith('http://') || url.startsWith('https://')
+
+    const now = Date.now()
+    for (const [k, ts] of recentDownloadUrls.entries()) {
+      if (now - ts > 10_000) recentDownloadUrls.delete(k)
+    }
+    if (now - (recentDownloadUrls.get(url) ?? 0) < 1500) {
+      item.cancel()
+      return
+    }
+    recentDownloadUrls.set(url, now)
+
+    // Cancel or pause Chromium's DownloadItem immediately BEFORE any async dialog
+    if (isHttp) {
+      item.cancel()
+    } else {
+      item.pause()
+    }
 
     let exactSavePath: string | undefined
     if (settings.askSaveLocation && mainWindow && !mainWindow.isDestroyed()) {
@@ -381,23 +401,32 @@ function setupSessionInterceptors(ses: Electron.Session): void {
       const defaultDir = settings.folderRules.enabled
         ? path.join(settings.folderRules.baseDir, settings.folderRules.subfolders[category] || 'Other')
         : settings.folderRules.baseDir
-      const picked = await dialog.showSaveDialog(mainWindow, {
-        title: 'Save File',
-        defaultPath: path.join(defaultDir, filename)
-      })
-      if (picked.canceled || !picked.filePath) {
-        item.cancel()
+
+      const runDialog = async (): Promise<string | null> => {
+        if (!mainWindow || mainWindow.isDestroyed()) return null
+        await fs.promises.mkdir(defaultDir, { recursive: true })
+        const picked = await dialog.showSaveDialog(mainWindow, {
+          title: 'Save File',
+          defaultPath: path.join(defaultDir, filename)
+        })
+        return picked.canceled ? null : (picked.filePath ?? null)
+      }
+
+      const queued = saveDialogQueue.then(runDialog, runDialog)
+      saveDialogQueue = queued.catch(() => null)
+      const chosen = await queued
+      if (!chosen) {
+        if (!isHttp) item.cancel()
         return
       }
-      exactSavePath = picked.filePath
+      exactSavePath = chosen
     }
 
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+    if (!isHttp) {
+      item.resume()
       await downloadEngine.attachElectronFallback(item, exactSavePath)
       return
     }
-
-    item.cancel()
 
     let cookieHeader: string | undefined
     try {
@@ -486,6 +515,26 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.PAGE_PRINT, (e, id: string) =>
     getWindowManager(e.sender).tm?.printPage(id)
   )
+  ipcMain.handle(IPC_CHANNELS.PAGE_SAVE_PDF, async (e, id: string) => {
+    const payload = await getWindowManager(e.sender).tm?.savePageAsPdf(id)
+    if (!payload) return null
+    return downloadEngine.recordLocalArtifact({
+      url: payload.url,
+      filename: payload.filename,
+      buffer: payload.buffer,
+      mimeType: 'application/pdf'
+    })
+  })
+  ipcMain.handle(IPC_CHANNELS.PAGE_CAPTURE_SCREENSHOT, async (e, id: string) => {
+    const payload = await getWindowManager(e.sender).tm?.capturePageScreenshot(id)
+    if (!payload) return null
+    return downloadEngine.recordLocalArtifact({
+      url: payload.url,
+      filename: payload.filename,
+      buffer: payload.buffer,
+      mimeType: 'image/png'
+    })
+  })
   ipcMain.handle(IPC_CHANNELS.PAGE_DEVTOOLS, (e, id: string) =>
     getWindowManager(e.sender).tm?.openDevTools(id)
   )
@@ -746,16 +795,30 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_OPEN_FILE, async (_e, id: string) => {
     const item = downloadEngine.getSnapshot().items.find((d) => d.id === id)
     if (!item) return false
+    if (!fs.existsSync(item.savePath)) {
+      downloadEngine.markFileMissing(id)
+      return false
+    }
     const err = await shell.openPath(item.savePath)
     return err === ''
   })
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_SHOW_IN_FOLDER, (_e, id: string) => {
     const item = downloadEngine.getSnapshot().items.find((d) => d.id === id)
     if (!item) return
+    if (!fs.existsSync(item.savePath)) {
+      downloadEngine.markFileMissing(id)
+      return
+    }
     shell.showItemInFolder(item.savePath)
   })
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_COMPUTE_CHECKSUM, (_e, id: string, expected?: string) =>
     downloadEngine.computeChecksum(id, expected)
+  )
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_REFRESH_FILES, () =>
+    downloadEngine.refreshFilePresence()
+  )
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_EXPORT_HISTORY, (_e, format: 'json' | 'csv') =>
+    downloadEngine.exportHistory(format)
   )
 
   // Software Updates IPC

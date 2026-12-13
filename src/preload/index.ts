@@ -53,6 +53,9 @@ const api: CascadeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.PAGE_FIND, tabId, text, options),
   stopFindInPage: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_FIND_STOP, tabId),
   printPage: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_PRINT, tabId),
+  savePageAsPdf: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_SAVE_PDF, tabId),
+  capturePageScreenshot: (tabId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.PAGE_CAPTURE_SCREENSHOT, tabId),
   openDevTools: (tabId) => ipcRenderer.invoke(IPC_CHANNELS.PAGE_DEVTOOLS, tabId),
 
   getHistory: () => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET),
@@ -121,6 +124,9 @@ const api: CascadeApi = {
   showDownloadedInFolder: (id) => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_SHOW_IN_FOLDER, id),
   computeChecksum: (id, expectedHash) =>
     ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_COMPUTE_CHECKSUM, id, expectedHash),
+  refreshFilePresence: () => ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_REFRESH_FILES),
+  exportDownloadHistory: (format) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_EXPORT_HISTORY, format),
 
   getUpdateState: () => ipcRenderer.invoke(IPC_CHANNELS.UPDATE_GET_STATE),
   onUpdateStateChanged: (cb) => {

@@ -3,8 +3,10 @@ import {
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  Camera,
   Download,
   EyeOff,
+  FileDown,
   Globe,
   History,
   Home,
@@ -367,14 +369,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             <>
               <button
                 onClick={onToggleFind}
-                className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                className="w-8 h-8 flex items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
                 title="Find in Page (Ctrl/Cmd + F)"
               >
                 <Search className="w-3.5 h-3.5" />
               </button>
               <button
+                onClick={() => void window.cascade.capturePageScreenshot(activeTab.id)}
+                className="hidden md:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                title="Capture Page Screenshot (saves to Cascade/Images)"
+              >
+                <Camera className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => void window.cascade.savePageAsPdf(activeTab.id)}
+                className="hidden md:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                title="Save Page as PDF (saves to Cascade/Documents)"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+              </button>
+              <button
                 onClick={() => void window.cascade.printPage(activeTab.id)}
-                className="hidden lg:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
+                className="hidden lg:flex w-8 h-8 items-center justify-center rounded-xl text-slate-500 dark:text-slate-300 hover:bg-slate-900/10 dark:hover:bg-white/10 transition"
                 title="Print Page (Ctrl/Cmd + P)"
               >
                 <Printer className="w-3.5 h-3.5" />
